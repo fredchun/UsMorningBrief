@@ -431,7 +431,7 @@ bool ArticleReader::selfTest(){
  auto fed=fedOfficialNotice(sampleFed,nt,official);
  if(fed.size()!=2||!fed.join(" ").contains("Former employee of Example Bank")||fed.join(" ").contains("media inquiries")||fed.join(" ").contains("Unrelated outside")||!fedOfficialNotice(sampleFed,nt,QUrl("https://example.com/newsevents/pressreleases/enforcement20261112a.htm")).isEmpty()){qWarning()<<"Fed short action fixture failed"<<fed;return false;}
  QString survey="Federal Reserve Board releases results from survey of senior financial officers";
- QString surveyHtml="<div id='article'><h3>"+survey+"</h3><p>The Federal Reserve Board on Friday released results from a survey of senior financial officers at banks.</p><p>The survey was conducted in collaboration with the Federal Reserve Bank of New York.</p><p>For media inquiries, please call.</p></div>";
+ QString surveyHtml="<title>"+survey+"</title><div id='article'><h3>"+survey+"</h3><p>The Federal Reserve Board on Friday released results from a survey of senior financial officers at banks.</p><p>The survey was conducted in collaboration with the Federal Reserve Bank of New York.</p><p>For media inquiries, please call.</p></div>";
  if(fedOfficialNotice(surveyHtml,survey,QUrl("https://www.federalreserve.gov/newsevents/pressreleases/other20261120a.htm")).size()!=2||!fedOfficialNotice("<title>"+survey+"</title><div id='article'><h3>"+survey+"</h3><p>For media inquiries, please call.</p></div>",survey,official).isEmpty()){qWarning()<<"Fed survey or empty notice fixture failed";return false;}
  qInfo()<<"PASS article extraction, archived RPC, Python form encoding, legacy Yahoo Reader and AI segment validation";return true;
 }
