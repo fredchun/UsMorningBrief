@@ -14,8 +14,10 @@ qint64 timestamp(QVariant v){if(v.metaType().id()==QMetaType::QString){auto t=QD
 }
 Brief::Brief(Market*m,QObject*p):QObject(p),market(m){
  storage=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)+"/brief-import.json";
- message="原有新聞解析器尚待移植；本版可匯入測試 JSON，不更換來源。";
+ message="按更新取得財經新聞";
  load();rankNews();
+ connect(&feed,&NewsFeed::progress,this,[this](QString s){message=s;emit changed();});
+ connect(&feed,&NewsFeed::completed,this,[this](QVariantList items,QString report){fetching=false;if(!items.isEmpty())headlines=items;else report+="｜保留既有新聞";message=report;rankNews();publish();emit changed();});
  connect(market,&Market::changed,this,[this]{
   if(market->busy()){wasBusy=true;return;}
   if(!wasBusy)return;wasBusy=false;if(!market->loaded())return;
@@ -29,6 +31,7 @@ Brief::Brief(Market*m,QObject*p):QObject(p),market(m){
  });
  routeTimer.setInterval(1000);connect(&routeTimer,&QTimer::timeout,this,&Brief::pollRoute);routeTimer.start();
 }
+void Brief::refreshNews(){if(fetching)return;fetching=true;emit changed();feed.refresh();}
 void Brief::load(){QFile file(storage);if(!file.open(QIODevice::ReadOnly))return;auto obj=QJsonDocument::fromJson(file.readAll()).toVariant().toMap();headlines=obj.value("news").toList();words=obj.value("vocab").toList();cachedMarket=obj.value("cachedMarket").toMap();}
 void Brief::save(){QDir().mkpath(QFileInfo(storage).absolutePath());QSaveFile file(storage);if(file.open(QIODevice::WriteOnly)){file.write(QJsonDocument::fromVariant(QVariantMap{{"news",headlines},{"vocab",words},{"cachedMarket",cachedMarket}}).toJson(QJsonDocument::Compact));file.commit();}}
 bool Brief::importJson(QString input){QJsonParseError err;auto doc=QJsonDocument::fromJson(input.toUtf8(),&err);if(err.error!=QJsonParseError::NoError||!doc.isObject()){message="JSON 格式錯誤";emit changed();return false;}

@@ -7,8 +7,14 @@ ApplicationWindow {
     id: win
     visible: true
     width: 430; height: 780
-    title: "美股晨間報 R1.1"
+    title: "美股晨間報 R1.2"
     color: "#110e10"
+    palette.window: "#171314"
+    palette.base: "#211b20"
+    palette.text: "#f6e6d7"
+    palette.windowText: "#eac58b"
+    palette.button: "#302023"
+    palette.buttonText: "#f6e6d7"
     property var core: market.core
     property real base: Math.max(21, Math.min(37, width/18))
     property real small: Math.max(15, Math.min(22, base*0.72))
@@ -59,7 +65,7 @@ ApplicationWindow {
     component NavButton: Button {
         id: b
         property bool selected: false
-        font.pixelSize: win.navSize; font.bold: true
+        font.pixelSize: win.navSize; font.bold: false
         implicitHeight: Math.max(44, win.navSize+22)
         leftPadding: 4; rightPadding: 4
         contentItem: Text {text:b.text; color:b.enabled?"#f3f5fb":"#a89985";font:b.font; horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter;fontSizeMode:Text.HorizontalFit;minimumPixelSize:15;elide:Text.ElideRight}
@@ -76,7 +82,7 @@ ApplicationWindow {
             NavButton{text:"單字";Layout.fillWidth:true;onClicked:vocabDialog.open()}
         }
         Rectangle {Layout.fillWidth:true;Layout.preferredHeight:Math.max(40,win.base+14);color:"#49252a";radius:4
-            Text {anchors.fill:parent;anchors.margins:5;verticalAlignment:Text.AlignVCenter;text:"全球行情｜"+win.quotesOnly.length+" 項";color:"white";font.bold:true;font.pixelSize:win.base}
+            Text {anchors.fill:parent;anchors.margins:5;verticalAlignment:Text.AlignVCenter;text:"全球行情｜"+win.quotesOnly.length+" 項";color:"white";font.bold:false;font.pixelSize:win.base}
         }
         Text {Layout.fillWidth:true;text:(win.core.trading?"美股盤中｜":"美股交易日｜")+(win.core.date||"待更新");color:"#dfc39c";font.pixelSize:win.small}
         Rectangle {Layout.fillWidth:true;Layout.preferredHeight:Math.max(33,win.small+15);color:"#261b1c";radius:4
@@ -127,7 +133,7 @@ ApplicationWindow {
         RowLayout {Layout.fillWidth:true;spacing:3
             NavButton{text:"驗證";enabled:market.loaded&&!market.busy;Layout.fillWidth:true;onClicked:market.verify()}
             NavButton{text:"詳情";Layout.fillWidth:true;onClicked:{details.body=win.detailText("");details.open()}}
-            NavButton{text:market.busy?"更新中":"更新";enabled:!market.busy;Layout.fillWidth:true;onClicked:market.refresh()}
+            NavButton{text:market.busy?"更新中":"更新";enabled:!market.busy;Layout.fillWidth:true;onClicked:{market.refresh();brief.refreshNews()}}
             NavButton{text:win.visibility===Window.FullScreen?"退出":"全屏";Layout.fillWidth:true;onClicked:win.visibility===Window.FullScreen?win.showNormal():win.showFullScreen()}
         }
     }
@@ -135,10 +141,10 @@ ApplicationWindow {
         ColumnLayout{anchors.fill:parent;RowLayout{Layout.fillWidth:true;NavButton{text:"全"+win.quotesOnly.length+"筆報表";Layout.fillWidth:true;onClicked:details.body=market.auditReport()} NavButton{text:"複製報表";Layout.fillWidth:true;onClicked:{market.copyAudit();details.body=market.auditReport()}}}ScrollView{Layout.fillWidth:true;Layout.fillHeight:true;TextArea{text:details.body;readOnly:true;wrapMode:TextEdit.Wrap;font.pixelSize:win.base;selectByMouse:true}}}
     }
 
- Dialog{id:newsDialog;title:"焦點新聞";modal:true;anchors.centerIn:parent;width:win.width-10;height:win.height-65;standardButtons:Dialog.Close
+ Dialog{id:newsDialog;title:"焦點新聞";onOpened:{if(brief.news.length===0&&!brief.newsBusy)brief.refreshNews()}modal:true;anchors.centerIn:parent;width:win.width-10;height:win.height-65;standardButtons:Dialog.Close
   ColumnLayout{anchors.fill:parent
    Text{Layout.fillWidth:true;text:brief.status;color:"#b99560";wrapMode:Text.Wrap;font.pixelSize:win.small}
-   NavButton{text:"匯入測試資料";Layout.fillWidth:true;onClicked:importDialog.open()}
+   NavButton{text:brief.newsBusy?"更新中":"更新新聞";enabled:!brief.newsBusy;Layout.fillWidth:true;onClicked:brief.refreshNews()}
    ListView{id:newsList;Layout.fillWidth:true;Layout.fillHeight:true;clip:true;model:brief.news
     delegate:Rectangle{required property var modelData;width:newsList.width;height:newsCol.implicitHeight+16;color:"#211b20"
      Column{id:newsCol;anchors.left:parent.left;anchors.right:parent.right;anchors.top:parent.top;anchors.margins:8;spacing:4
@@ -153,7 +159,7 @@ ApplicationWindow {
  }
  Dialog{id:vocabDialog;title:"財經單字";modal:true;anchors.centerIn:parent;width:win.width-10;height:win.height-65;standardButtons:Dialog.Close
   ColumnLayout{anchors.fill:parent
-   NavButton{text:"匯入測試資料";Layout.fillWidth:true;onClicked:importDialog.open()}
+   Text{Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#eac58b";text:"原有 SQLite 單字庫尚待接入";font.pixelSize:win.small}
    ListView{id:vocabList;Layout.fillWidth:true;Layout.fillHeight:true;clip:true;model:brief.vocab
     delegate:Rectangle{required property var modelData;width:vocabList.width;height:Math.max(70,wordCol.implicitHeight+10);color:"#211b20"
      RowLayout{anchors.fill:parent;anchors.margins:4
@@ -168,11 +174,5 @@ ApplicationWindow {
    }
   }
  }
- Dialog{id:importDialog;title:"匯入 JSON（測試）";modal:true;anchors.centerIn:parent;width:win.width-10;height:Math.min(win.height-50,460);standardButtons:Dialog.Ok|Dialog.Cancel
-  onAccepted:brief.importJson(importText.text)
-  ColumnLayout{anchors.fill:parent
-   Text{Layout.fillWidth:true;wrapMode:Text.Wrap;text:"news: title/source/url/published；vocab: word/kk/zh。取代對應測試快取，不改原單字庫。"}
-   ScrollView{Layout.fillWidth:true;Layout.fillHeight:true;TextArea{id:importText;placeholderText:'{"news":[],"vocab":[]}';wrapMode:TextEdit.Wrap}}
-  }
- }
 }
+
