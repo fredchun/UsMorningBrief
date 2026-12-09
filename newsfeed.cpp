@@ -20,7 +20,7 @@ const Source sources[]={
  {"Micron Investor Relations","https://investors.micron.com/rss/news-releases.xml","記憶體",90,false},
  {"Broadcom Investor Relations","https://investors.broadcom.com/rss/news-releases.xml","網通CPO",90,false},
  {"Supermicro Investor Relations","https://ir.supermicro.com/rss/news-releases.xml","AI伺服器",88,false},
- {"Investing.com Stocks","site:investing.com (earnings OR guidance OR Federal Reserve OR tariff OR semiconductor) (stocks OR market) when:3d","其他",62,true}
+ {"Investing.com Stocks","https://www.investing.com/rss/news_25.rss","其他",62,false}
 };
 int hits(const QString&s,const char* terms){int n=0;for(auto t:QString::fromUtf8(terms).split('|'))if(s.contains(t))++n;return n;}
 bool restricted(QString s){return hits(s.toLower(),"digitimes|barron|wall street journal|wsj|bloomberg|financial times|ft.com|the information|seeking alpha|motley fool|simply wall st|investor's business daily")>0;}
@@ -122,6 +122,11 @@ QVariantList NewsFeed::parse(QByteArray data,QString source,QString category,boo
    else x.skipCurrentElement();
   }
   link=unwrap(link);QUrl u(link);if(title.isEmpty()||u.scheme()!="https"||u.host().isEmpty()||restricted(publisher+" "+link))continue;
+  if(source=="Investing.com Stocks"){
+   const auto host=u.host().toLower();
+   if(!(host=="investing.com"||host.endsWith(".investing.com"))||!u.userInfo().isEmpty()||!u.path().startsWith("/news/")||!QRegularExpression("-[0-9]+/?$").match(u.path()).hasMatch())continue;
+   u.setQuery(QString());u.setFragment(QString());link=u.toString(QUrl::FullyEncoded);
+  }
   QString actual=search&&!source.contains("Yahoo Finance")&&!publisher.isEmpty()?publisher:source;
   if(!relevant(title,summary,actual))continue;
   out<<QVariantMap{{"title",title},{"url",link},{"source",actual},{"published",date(published)},{"category",category},{"summary",summary}};
@@ -157,5 +162,8 @@ bool NewsFeed::selfTest(){
  auto y=parseYahooListing(listing,QUrl("https://finance.yahoo.com/topic/stock-market-news/"),24);if(y.size()!=1||y[0].toMap().value("published").toLongLong()!=expected||!y[0].toMap().value("url").toString().startsWith("https://finance.yahoo.com/news/")){qWarning()<<"Yahoo direct listing fixture failed"<<y;return false;}
  auto unknown=parseYahooListing(QByteArray(R"HTML(<a href="/news/nvidia-earnings-guidance-123456.html" aria-label="Nvidia raises earnings guidance">Read more</a>)HTML"),QUrl("https://finance.yahoo.com/topic/stock-market-news/"),24);
  if(unknown.size()!=1||unknown[0].toMap().value("published").toLongLong()!=0){qWarning()<<"Yahoo undated fixture failed";return false;}
- qInfo()<<"PASS RSS, Atom, Yahoo direct listing, explicit timezone, relevance fixtures";return true;
+ auto investing=QByteArray(R"XML(<rss><channel><item><title>Nvidia raises earnings guidance</title><link>https://www.investing.com/news/stock-market-news/nvidia-guidance-12345?utm_source=rss</link><pubDate>Tue, 08 Dec 2026 20:00:00 GMT</pubDate></item><item><title>Nvidia cuts earnings guidance</title><link>https://news.google.com/rss/articles/CBMiABC</link></item><item><title>Nvidia revenue forecast</title><link>https://www.investing.com/redirect/12345</link></item></channel></rss>)XML");
+ auto inv=parse(investing,"Investing.com Stocks","其他",false,24);
+ if(inv.size()!=1||inv[0].toMap().value("url").toString()!="https://www.investing.com/news/stock-market-news/nvidia-guidance-12345"){qWarning()<<"Investing direct RSS fixture failed"<<inv;return false;}
+ qInfo()<<"PASS RSS, Atom, Yahoo listing, Investing direct URL validation, timezone, relevance fixtures";return true;
 }

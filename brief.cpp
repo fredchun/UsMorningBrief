@@ -53,7 +53,10 @@ Brief::Brief(Market*m,QObject*p):QObject(p),market(m){
  routeTimer.setInterval(1000);connect(&routeTimer,&QTimer::timeout,this,&Brief::pollRoute);routeTimer.start();
 }
 void Brief::refreshNews(){if(fetching)return;fetching=true;emit changed();feed.refresh();}
-void Brief::load(){QFile file(storage);if(!file.open(QIODevice::ReadOnly))return;auto obj=QJsonDocument::fromJson(file.readAll()).toVariant().toMap();headlines=obj.value("news").toList();cachedMarket=obj.value("cachedMarket").toMap();}
+void Brief::load(){QFile file(storage);if(!file.open(QIODevice::ReadOnly))return;auto obj=QJsonDocument::fromJson(file.readAll()).toVariant().toMap();headlines=obj.value("news").toList();
+ // Drop obsolete Investing.com search redirects from older APK caches.
+ for(qsizetype i=headlines.size();i>0;--i){const auto row=headlines[i-1].toMap();if(!row.value("source").toString().contains("Investing.com",Qt::CaseInsensitive))continue;QUrl u(row.value("url").toString());auto host=u.host().toLower();if(u.scheme()!="https"||!(host=="investing.com"||host.endsWith(".investing.com"))||!u.userInfo().isEmpty()||!u.path().startsWith("/news/")||!QRegularExpression("-[0-9]+/?$").match(u.path()).hasMatch())headlines.removeAt(i-1);}
+cachedMarket=obj.value("cachedMarket").toMap();}
 void Brief::save(){QDir().mkpath(QFileInfo(storage).absolutePath());QSaveFile file(storage);if(file.open(QIODevice::WriteOnly)){file.write(QJsonDocument::fromVariant(QVariantMap{{"news",headlines},{"cachedMarket",cachedMarket}}).toJson(QJsonDocument::Compact));file.commit();}}
 void Brief::rankNews(){std::vector<morning::Headline> n;std::map<std::string,morning::Quote> q;
  QSet<QString> cash;for(auto p:market->pages()){auto page=p.toList();if(page.value(2).toString()!="close")continue;for(auto i:page.value(3).toList())cash.insert(i.toList().value(1).toString());}

@@ -26,3 +26,6 @@ R1.4.3 user device confirmed CNBC only. Preserve CNBC route and parser. Restore 
 
 ## R1.4.5
 Yahoo headline collection now uses the archived original stock-market-news listing endpoint, with SSR anchor and structured JSON parsing on that single response. No fabricated slug titles or publication dates; unknown dates remain unverified. Google RSS RPC uses explicit percent-encoded form data equivalent to Python urllib.parse.urlencode, original Fbv4je two-field request, decoded signature, cookie jar, and response error detail. CNBC/NVIDIA article parsing retained; only visible escaped HTML entities normalized after acceptance. No additional fallback endpoints. Device network validation pending.
+
+## R1.4.6
+Investing.com stock news now uses only https://www.investing.com/rss/news_25.rss instead of Bing/Google search. Accept only HTTPS Investing.com article paths ending with a numeric article ID; remove tracking query/fragment and discard old cached Investing.com intermediary URLs. Other sources, body parser, AI, database and signing unchanged. RSS live connectivity and publisher redirects not yet verified on Android; no fallback added.
