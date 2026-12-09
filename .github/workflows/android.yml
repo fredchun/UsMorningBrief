@@ -50,12 +50,18 @@ jobs:
           cmake --build build-host --parallel 2
           ctest --test-dir build-host --output-on-failure
           QT_QPA_PLATFORM=offscreen ./build-host/UsMorningBrief --self-test
-      - name: Real Reuters body probe (separate from compile tests)
+      - name: Real Investing Economy body probe (separate from compile tests)
         continue-on-error: true
         timeout-minutes: 2
         run: |
           set -o pipefail
-          QT_QPA_PLATFORM=offscreen ./build-host/UsMorningBrief --probe-reuters 2>&1 | tee "$RUNNER_TEMP/reuters-probe.log"
+          QT_QPA_PLATFORM=offscreen ./build-host/UsMorningBrief --probe-economy 2>&1 | tee "$RUNNER_TEMP/economy-probe.log"
+      - name: Real Fed short notice probe
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          set -o pipefail
+          QT_QPA_PLATFORM=offscreen ./build-host/UsMorningBrief --probe-fed 2>&1 | tee "$RUNNER_TEMP/fed-probe.log"
       - name: Build Android arm64 APK
         run: |
           QT_HOST="$RUNNER_TEMP/Qt/6.8.3/gcc_64"
@@ -117,4 +123,4 @@ jobs:
       - name: Publish preview direct APK download
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "r1.4.7-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" dist/UsMorningBrief.apk --target "$GITHUB_SHA" --title "美股晨間報 R1.4.7 Android preview" --prerelease --notes 'Internal article reading and manual DeepSeek bilingual analysis; encrypted on-device key, shared original SQLite, explicit article and vocabulary save, widget sync. Ranking unchanged; Yahoo direct listing retained. Investing.com uses its own stock-news RSS and rejects intermediary links. Legacy v1.1.6 Yahoo Reader parser and original direct publisher endpoint; strict score order and title dedup. No alternate network endpoints. Android live source verification pending. DXY and Taiwan night futures widget values withheld pending validation. Temporary test signature if no permanent secrets. Google decoder updated to current RSS splash + four-field envelope. Real Reuters probe in CI logs; a passing build alone is not proof of live extraction. No device acceptance yet.'
+        run: gh release create "r1.4.8-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" dist/UsMorningBrief.apk --target "$GITHUB_SHA" --title "美股晨間報 R1.4.8 Android preview" --prerelease --notes 'Internal article reading and manual DeepSeek bilingual analysis; encrypted on-device key, shared original SQLite, explicit article and vocabulary save, widget sync. Ranking unchanged; Yahoo direct listing retained. Investing.com uses its own stock-news RSS and rejects intermediary links. Legacy v1.1.6 Yahoo Reader parser and original direct publisher endpoint; strict score order and title dedup. No alternate network endpoints. Android live source verification pending. DXY and Taiwan night futures widget values withheld pending validation. Temporary test signature if no permanent secrets. Google decoder updated to current RSS splash + four-field envelope. Real Investing Economy and Fed probes in CI logs; a passing build alone is not proof of live extraction. No device acceptance yet.'

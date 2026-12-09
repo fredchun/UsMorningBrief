@@ -10,7 +10,7 @@ const Source sources[]={
  {"BLS","https://www.bls.gov/feed/bls_latest.rss","總體政策",98,false},
  {"SEC 8-K","https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&company=&dateb=&owner=include&start=0&count=100&output=atom","其他",99,false},
  {"Yahoo Finance","https://finance.yahoo.com/topic/stock-market-news/","其他",97,false},
- {"Reuters Markets","site:reuters.com (Federal Reserve OR FOMC OR CPI OR earnings OR guidance OR tariff OR export controls OR semiconductor) (stocks OR markets) when:3d","其他",95,true},
+ {"Investing.com Economy","https://www.investing.com/rss/news_14.rss","總體政策",95,false},
  {"CNBC Markets","https://www.cnbc.com/id/100003114/device/rss/rss.html","其他",86,false},
  {"CNBC Technology","https://www.cnbc.com/id/19854910/device/rss/rss.html","AI晶片",82,false},
  {"MarketWatch","https://feeds.marketwatch.com/marketwatch/topstories/","其他",80,false},
@@ -122,7 +122,7 @@ QVariantList NewsFeed::parse(QByteArray data,QString source,QString category,boo
    else x.skipCurrentElement();
   }
   link=unwrap(link);QUrl u(link);if(title.isEmpty()||u.scheme()!="https"||u.host().isEmpty()||restricted(publisher+" "+link))continue;
-  if(source=="Investing.com Stocks"){
+  if(source=="Investing.com Stocks"||source=="Investing.com Economy"){
    const auto host=u.host().toLower();
    if(!(host=="investing.com"||host.endsWith(".investing.com"))||!u.userInfo().isEmpty()||!u.path().startsWith("/news/")||!QRegularExpression("-[0-9]+/?$").match(u.path()).hasMatch())continue;
    u.setQuery(QString());u.setFragment(QString());link=u.toString(QUrl::FullyEncoded);
@@ -163,7 +163,7 @@ bool NewsFeed::selfTest(){
  auto unknown=parseYahooListing(QByteArray(R"HTML(<a href="/news/nvidia-earnings-guidance-123456.html" aria-label="Nvidia raises earnings guidance">Read more</a>)HTML"),QUrl("https://finance.yahoo.com/topic/stock-market-news/"),24);
  if(unknown.size()!=1||unknown[0].toMap().value("published").toLongLong()!=0){qWarning()<<"Yahoo undated fixture failed";return false;}
  auto investing=QByteArray(R"XML(<rss><channel><item><title>Nvidia raises earnings guidance</title><link>https://www.investing.com/news/stock-market-news/nvidia-guidance-12345?utm_source=rss</link><pubDate>Tue, 08 Dec 2026 20:00:00 GMT</pubDate></item><item><title>Nvidia cuts earnings guidance</title><link>https://news.google.com/rss/articles/CBMiABC</link></item><item><title>Nvidia revenue forecast</title><link>https://www.investing.com/redirect/12345</link></item></channel></rss>)XML");
- auto inv=parse(investing,"Investing.com Stocks","其他",false,24);
+ auto inv=parse(investing,"Investing.com Stocks","其他",false,24);if(parse(investing,"Investing.com Economy","總體政策",false,24).size()!=1){qWarning()<<"Economy RSS direct link fixture failed";return false;}
  if(inv.size()!=1||inv[0].toMap().value("url").toString()!="https://www.investing.com/news/stock-market-news/nvidia-guidance-12345"){qWarning()<<"Investing direct RSS fixture failed"<<inv;return false;}
  qInfo()<<"PASS RSS, Atom, Yahoo listing, Investing direct URL validation, timezone, relevance fixtures";return true;
 }

@@ -243,6 +243,32 @@ QByteArray googleForm(QString id,qint64 stamp,QString signature){
 
 }
 
+
+// Official short administrative notices: only an official press-release URL,
+// matching headline, and substantive action paragraphs qualify.
+// This exception does not change the general news completeness threshold.
+QStringList fedShortNotice(QStringList rows,const QString& title,const QUrl& source){
+ auto host=source.host().toLower();auto path=source.path().toLower();
+ if(source.scheme()!="https"||!(host=="federalreserve.gov"||host=="www.federalreserve.gov")||!path.startsWith("/newsevents/pressreleases/")||!path.endsWith(".htm"))return {};
+ auto t=title.toLower();
+ if(!(t.contains("approval of application")||t.contains("enforcement action")||t.contains("termination of enforcement")||t.contains("civil money penalty")))return {};
+ const QStringList action={"announced","issued","approved","approval","enforcement action","consent order","cease and desist","prohibition","civil money penalty","terminated","gave its approval","board also"};
+ const QStringList institution={"federal reserve","the board","board of governors"};
+ QStringList out;bool substantive=false;
+ for(const auto& row:rows){auto p=row.simplified(),low=p.toLower();
+  bool excluded=false;for(auto k:{"for media inquiries","for release at","last update","enable javascript","official website","privacy policy","terms of use","contact us","skip to main","all rights reserved","monetary policy principles","freedom of information","board of governors of the federal reserve system provides"})if(low.contains(k)){excluded=true;break;}
+  if(excluded||p.size()<45||wordCount(p)<8||!p.contains(QRegularExpression("[.!?](?:[\"'’”)]?)(?:\\s|$)")))continue;
+  bool hasAction=false,hasInstitution=false;for(auto k:action)if(low.contains(k)){hasAction=true;break;}for(auto k:institution)if(low.contains(k)){hasInstitution=true;break;}
+  if(hasAction&&hasInstitution){substantive=true;out<<p;}else if(substantive&&hasAction)out<<p;
+ }
+ auto body=out.join("\n\n");if(!substantive||body.size()<120||wordCount(body)<20)return {};
+ // Require content about this announcement, not an unrelated action.
+ auto tw=normalizedWordSet(title),bw=normalizedWordSet(body);
+ for(auto common:{"federal","reserve","board","announces","issues","approval","application","enforcement","action","with","former","employee","the","of","by","for","and","termination"})tw.remove(common);
+ if(!tw.isEmpty()&&(tw&bw).isEmpty())return {};
+ return out;
+}
+
 }
 QStringList ArticleReader::extract(QByteArray data){
  QString html=QString::fromUtf8(data);QStringList candidates;QRegularExpression scripts("<script\\b[^>]*(?:application/(?:ld\\+json|json)|__NEXT_DATA__)[^>]*>([\\s\\S]*?)</script\\s*>",QRegularExpression::CaseInsensitiveOption);
@@ -321,7 +347,7 @@ void ArticleReader::nextArticle(){
     if(legacyComplete(body,headline)){auto paragraphs=body.split("\n\n",Qt::SkipEmptyParts);acceptBody(cap(paragraphs),a.article,"Yahoo Reader");return;}failures<<diag+QString("｜正文 %1 字元未通過原庫驗證").arg(body.size());
    }else{
     if(google(finalUrl)){auto id=googleId(finalUrl);auto old=decodeOld(id);if(https(old))variants(old,true);else if(!id.isEmpty())enqueue(googleParamsPage(finalUrl),"google",finalUrl,{},true);}
-    else if(!accessBlocked(html)&&titleMatches(headline,html)){auto body=cnbc(finalUrl)?extract(data):archivedDirectBody(html,headline);auto full=body.join("\n\n");if(!body.isEmpty()&&(legacyComplete(full,headline)||(!cnbc(finalUrl)&&archivedReutersWire(full,finalUrl)))){acceptBody(body,finalUrl,"來源正文");return;}failures<<diag+QString("｜標題吻合｜正文 %1 字元未通過").arg(full.size());}
+    else if(!accessBlocked(html)&&titleMatches(headline,html)){auto body=cnbc(finalUrl)?extract(data):archivedDirectBody(html,headline);auto shortFed=fedShortNotice(body,headline,finalUrl);if(!shortFed.isEmpty()){acceptBody(shortFed,finalUrl,"Fed 官方短篇公告");return;} auto full=body.join("\n\n");if(!body.isEmpty()&&(legacyComplete(full,headline)||(!cnbc(finalUrl)&&archivedReutersWire(full,finalUrl)))){acceptBody(body,finalUrl,"來源正文");return;}failures<<diag+QString("｜標題吻合｜正文 %1 字元未通過").arg(full.size());}
     else failures<<diag+(accessBlocked(html)?"｜來源拒絕":"｜標題不符");
    }
    nextArticle();
@@ -370,5 +396,9 @@ bool ArticleReader::selfTest(){
  auto params=googleParamsPage(QUrl("https://news.google.com/rss/articles/CBMifake?hl=en-GB&gl=GB&ceid=GB:en&oc=5"));
  if(params.path()!="/rss/articles/CBMifake"||QUrlQuery(params).queryItemValue("hl")!="en-GB"||QUrlQuery(params).queryItemValue("gl")!="GB"||QUrlQuery(params).hasQueryItem("oc")){qWarning()<<"RSS params locale fixture failed";return false;}
  QString sig;qint64 ts=0;if(!googleSignature("<div data-n-a-ts='1234567890' data-n-a-sg='a+b&amp;c'></div>",sig,ts)||sig!="a+b&c"||ts!=1234567890||googleSignature("<div data-n-a-ts='1234567890'></div><div data-n-a-sg='bad'></div>",sig,ts)){qWarning()<<"Paired signature fixture failed";return false;}
+ const QUrl official("https://www.federalreserve.gov/newsevents/pressreleases/orders20261204a.htm");
+ QString noticeTitle="Federal Reserve Board announces approval of application by Example Bancorp";
+ QStringList shortNotice{"The Federal Reserve Board announced its approval of the application by Example Bancorp to merge with Example Community Bank and operate branches at its existing locations.","For media inquiries, please email the public affairs office or call the listed telephone number."};
+ if(fedShortNotice(shortNotice,noticeTitle,official).size()!=1||!fedShortNotice(shortNotice,noticeTitle,QUrl("https://example.com/newsevents/pressreleases/orders20261204a.htm")).isEmpty()||!fedShortNotice(QStringList{"For media inquiries, please email the Federal Reserve Board public affairs office."},noticeTitle,official).isEmpty()||!fedShortNotice(shortNotice,"Federal Reserve monetary policy decision",official).isEmpty()){qWarning()<<"Fed short official notice fixture failed";return false;}
  qInfo()<<"PASS article extraction, archived RPC, Python form encoding, legacy Yahoo Reader and AI segment validation";return true;
 }
