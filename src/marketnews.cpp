@@ -92,7 +92,7 @@ std::vector<Ranked> rank(const std::vector<Headline>& news,const std::map<std::s
   std::stable_sort(r.links.begin(),r.links.end(),[](auto&a,auto&b){return a.strength>b.strength;});
   r.score=r.movement+r.relevance+r.freshness+r.taiwan;out.push_back(std::move(r));
  }
- std::stable_sort(out.begin(),out.end(),[](const Ranked&a,const Ranked&b){if(a.priority!=b.priority)return a.priority>b.priority;if(a.score!=b.score)return a.score>b.score;auto at=a.freshness?a.news.published:0;auto bt=b.freshness?b.news.published:0;return at>bt;});
+ std::stable_sort(out.begin(),out.end(),[](const Ranked&a,const Ranked&b){if(a.score!=b.score)return a.score>b.score;auto at=a.freshness?a.news.published:0;auto bt=b.freshness?b.news.published:0;return at>bt;});
  return out;
 }
 }

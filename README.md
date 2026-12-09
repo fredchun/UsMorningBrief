@@ -17,3 +17,6 @@ Restore selected-article URL resolution and public-text fallback paths from the 
 
 ## R1.4.2
 Single endpoint: Yahoo CAAS (original URL), CNBC AMP, or original publisher. Necessary RSS redirect decoding only. No regional retries, title search, third-party reader, or racing. Each chosen endpoint is legacy-informed, not benchmarked for speed. Existing AI, SQLite and market behavior retained.
+
+## R1.4.3
+Adapted Yahoo Reader extraction and cleaning from archived FinanceEnglishReader Qt6 Ubuntu v1.1.6 Services.cpp (extractYahooReaderArticle, plainReaderLine, cleanParagraphs and articleTextIsComplete). Yahoo uses the original public Reader URL exclusively; CNBC and other sources use direct publisher URLs as in FinanceEnglishMemory v0.2.6 NewsService.cpp. No alternative URL retries. Existing JSON-LD/HTML parser retained for direct sites; completeness gate added. Strict descending score and normalized title/URL deduplication; direct links preferred to RSS redirects. Existing AI, signing, SQLite unchanged. User authorized live Android testing before actual network success is available here.

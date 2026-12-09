@@ -3,6 +3,9 @@
 #include <QDesktopServices>
 #include <QGuiApplication>
 #include <cmath>
+#include <QTextDocumentFragment>
+#include <QUrlQuery>
+#include <algorithm>
 #ifdef Q_OS_ANDROID
 #include <QJniObject>
 #include <QCoreApplication>
@@ -11,6 +14,24 @@ namespace {
 const QStringList syms={"^IXIC","^SOX","TSM","NVDA","TAIFEX_NIGHT","DX-Y.NYB"};
 bool webUrl(const QString&s){QUrl u(s);return u.isValid()&&u.scheme()=="https"&&!u.host().isEmpty();}
 qint64 timestamp(QVariant v){if(v.metaType().id()==QMetaType::QString){auto t=QDateTime::fromString(v.toString(),Qt::ISODate);return t.isValid()&&t.timeSpec()!=Qt::LocalTime?t.toSecsSinceEpoch():0;}bool ok=false;auto n=v.toLongLong(&ok);return ok&&n>0&&n<4102444800LL?n:0;}
+
+QString tidyTitle(QString t){
+ t=QTextDocumentFragment::fromHtml(t).toPlainText().simplified();
+ static const QRegularExpression tail(R"(\s*[-|–—:]\s*(Yahoo Finance|Reuters|Google News|CNBC(?: Markets| Technology)?|Investing\.com|MarketWatch|Nasdaq|Bing News|AP News|The Associated Press)\s*$)",QRegularExpression::CaseInsensitiveOption);
+ QString prev;do{prev=t;t.remove(tail);t=t.trimmed();}while(t!=prev);return t;
+}
+QString titleKey(QString t){t=tidyTitle(t).toLower();t.remove(QRegularExpression("['’‘]"));t.replace(QRegularExpression("[^\\p{L}0-9]+")," ");return t.simplified();}
+QString canonicalKey(QString s){QUrl u(s);if(!u.isValid()||u.host().isEmpty())return {};u.setFragment(QString());QUrlQuery query(u),q;auto items=query.queryItems(QUrl::FullyDecoded);std::sort(items.begin(),items.end());for(auto p:items){auto k=p.first.toLower();if(!k.startsWith("utm_")&&k!="gclid"&&k!="fbclid"&&k!="guccounter"&&k!="ocid")q.addQueryItem(p.first,p.second);}u.setQuery(q);return u.toString(QUrl::FullyEncoded);}
+int directness(QString s){auto h=QUrl(s).host().toLower();if(h=="news.google.com"||h=="bing.com"||h.endsWith(".bing.com"))return 0;return 1;}
+QVariantList uniqueHeadlines(QVariantList rows){
+ QVariantList out;QHash<QString,int> titles,urls;
+ for(auto item:rows){auto h=item.toMap();auto t=tidyTitle(h.value("title").toString());if(t.isEmpty())continue;h["title"]=t;
+  auto tk=titleKey(t),uk=canonicalKey(h.value("url").toString());int i=!tk.isEmpty()&&titles.contains(tk)?titles.value(tk):!uk.isEmpty()&&urls.contains(uk)?urls.value(uk):-1;
+  if(i<0){i=out.size();out<<h;}else{auto old=out[i].toMap();auto a=directness(h.value("url").toString()),b=directness(old.value("url").toString());if(a>b||(a==b&&timestamp(h.value("published"))>timestamp(old.value("published"))))out[i]=h;}
+  if(!tk.isEmpty())titles[tk]=i;if(!uk.isEmpty())urls[uk]=i;
+ }return out;
+}
+
 }
 Brief::Brief(Market*m,QObject*p):QObject(p),market(m){
  storage=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)+"/brief-import.json";
@@ -37,7 +58,7 @@ void Brief::save(){QDir().mkpath(QFileInfo(storage).absolutePath());QSaveFile fi
 void Brief::rankNews(){std::vector<morning::Headline> n;std::map<std::string,morning::Quote> q;
  QSet<QString> cash;for(auto p:market->pages()){auto page=p.toList();if(page.value(2).toString()!="close")continue;for(auto i:page.value(3).toList())cash.insert(i.toList().value(1).toString());}
  auto quotes=market->roundQuotes();for(auto i=quotes.cbegin();i!=quotes.cend();++i){auto a=i.value().toMap();bool ok=false;double pct=a.value("pct").toDouble(&ok);bool ready=ok&&std::isfinite(pct)&&cash.contains(i.key())&&market->usQuoteReady(a)&&!a.value("close_unconfirmed").toBool();q[i.key().toStdString()]={pct,ready};}
- for(auto x:headlines){auto h=x.toMap();n.push_back({h.value("title").toString().toStdString(),h.value("source").toString().toStdString(),h.value("url").toString().toStdString(),timestamp(h.value("published"))});}
+ for(auto x:uniqueHeadlines(headlines)){auto h=x.toMap();n.push_back({h.value("title").toString().toStdString(),h.value("source").toString().toStdString(),h.value("url").toString().toStdString(),timestamp(h.value("published"))});}
  ranked.clear();for(auto&r:morning::rank(n,q,QDateTime::currentSecsSinceEpoch())){QStringList links;for(auto&l:r.links)links<<QString::fromStdString(l.symbol)+(l.hasQuote?QString(" %1%").arg(l.pct,0,'f',2):" 待核");ranked<<QVariantMap{{"title",QString::fromStdString(r.news.title)},{"source",QString::fromStdString(r.news.source)},{"url",QString::fromStdString(r.news.url)},{"published",r.news.published>0?QDateTime::fromSecsSinceEpoch(r.news.published).toLocalTime().toString("MM/dd HH:mm"):"時間待核"},{"links",links.join("｜")},{"score",r.score}};}}
 void Brief::publish(){save();
 #ifdef Q_OS_ANDROID
