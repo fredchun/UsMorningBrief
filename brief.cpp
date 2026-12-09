@@ -42,15 +42,16 @@ Brief::Brief(Market*m,QObject*p):QObject(p),market(m){
  connect(market,&Market::changed,this,[this]{
   if(market->busy()){wasBusy=true;return;}
   if(!wasBusy)return;wasBusy=false;if(!market->loaded())return;
-  QVariantList rows;auto quotes=market->roundQuotes();
+  QVariantList rows;QString quoteDate;auto quotes=market->roundQuotes();
   for(const auto&s:syms){auto q=quotes.value(s).toMap();bool ok=false;double pct=q.value("pct").toDouble(&ok);
    bool ready=ok&&std::isfinite(pct)&&s!="TAIFEX_NIGHT"&&s!="DX-Y.NYB"&&market->usQuoteReady(q)&&!q.value("close_unconfirmed").toBool();
-   QVariantMap row{{"ready",ready},{"symbol",s}};if(ready)row["pct"]=pct;rows<<row;
+   QVariantMap row{{"ready",ready},{"symbol",s}};if(ready){row["pct"]=pct;row["date"]=q.value("date");quoteDate=q.value("date").toString();}rows<<row;
   }
-  cachedMarket={{"market",rows},{"updated",QDateTime::currentDateTime().toString("yyyy/MM/dd HH:mm")}};
+  cachedMarket={{"market",rows},{"updated",QDateTime::currentDateTime().toString("MM/dd HH:mm")},{"updatedEpoch",QDateTime::currentMSecsSinceEpoch()},{"quoteDate",quoteDate}};
   rankNews();publish();emit changed();
  });
  routeTimer.setInterval(1000);connect(&routeTimer,&QTimer::timeout,this,&Brief::pollRoute);routeTimer.start();
+ QTimer::singleShot(0,this,[this]{publish();});
 }
 void Brief::refreshNews(){if(fetching)return;fetching=true;emit changed();feed.refresh();}
 void Brief::load(){QFile file(storage);if(!file.open(QIODevice::ReadOnly))return;auto obj=QJsonDocument::fromJson(file.readAll()).toVariant().toMap();headlines=obj.value("news").toList();
@@ -67,7 +68,7 @@ void Brief::rankNews(){std::vector<morning::Headline> n;std::map<std::string,mor
  ranked.clear();for(auto&r:morning::rank(n,q,QDateTime::currentSecsSinceEpoch())){QStringList links;for(auto&l:r.links)links<<QString::fromStdString(l.symbol)+(l.hasQuote?QString(" %1%").arg(l.pct,0,'f',2):" 待核");ranked<<QVariantMap{{"title",QString::fromStdString(r.news.title)},{"source",QString::fromStdString(r.news.source)},{"url",QString::fromStdString(r.news.url)},{"published",r.news.published>0?QDateTime::fromSecsSinceEpoch(r.news.published).toLocalTime().toString("MM/dd HH:mm"):"時間待核"},{"links",links.join("｜")},{"score",r.score}};}}
 void Brief::publish(){save();
 #ifdef Q_OS_ANDROID
- auto c=QNativeInterface::QAndroidApplication::context();auto data=cachedMarket;data["vocab"]=words;if(!ranked.isEmpty())data["news"]=ranked.first();auto j=QJniObject::fromString(QString::fromUtf8(QJsonDocument::fromVariant(data).toJson(QJsonDocument::Compact)));QJniObject::callStaticMethod<void>("org/fred/morningbrief/WidgetCache","publish","(Landroid/content/Context;Ljava/lang/String;)V",c.object<jobject>(),j.object<jstring>());
+ auto c=QNativeInterface::QAndroidApplication::context();auto data=cachedMarket;if(wordsLoaded)data["vocab"]=words;if(!ranked.isEmpty())data["news"]=ranked.first();auto j=QJniObject::fromString(QString::fromUtf8(QJsonDocument::fromVariant(data).toJson(QJsonDocument::Compact)));QJniObject::callStaticMethod<void>("org/fred/morningbrief/WidgetCache","publish","(Landroid/content/Context;Ljava/lang/String;)V",c.object<jobject>(),j.object<jstring>());
 #endif
 }
 void Brief::openUrl(QString s){if(webUrl(s))QDesktopServices::openUrl(QUrl(s));}

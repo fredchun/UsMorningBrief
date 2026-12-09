@@ -1,0 +1,1 @@
+<resources><string name="market_widget_name">美股盤前</string><string name="vocab_widget_name">財經英文背誦</string><string name="market_widget_desc">六項美股盤前重點快取，點更新開啟主程式</string><string name="vocab_widget_desc">共用 SQLite 單字，桌面翻頁、同步及 TTS</string></resources>
