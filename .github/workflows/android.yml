@@ -95,4 +95,4 @@ jobs:
       - name: Publish preview direct APK download
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "r1.2-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" dist/UsMorningBrief.apk --target "$GITHUB_SHA" --title "美股晨間報 R1.2 Android preview" --prerelease --notes 'Market engine R20.14 and widgets preview. 15 original default RSS/search sources ported; live feed validation and SQLite/AI pending. No manual JSON in UI. DXY and Taiwan night futures widget values withheld pending validation. Temporary test signature if no permanent secrets. No device acceptance yet.'
+        run: gh release create "r1.2.1-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" dist/UsMorningBrief.apk --target "$GITHUB_SHA" --title "美股晨間報 R1.2.1 Android preview" --prerelease --notes 'Market engine R20.14 and widgets preview. 15 original default RSS/search sources ported; live feed validation and SQLite/AI pending. No manual JSON in UI. DXY and Taiwan night futures widget values withheld pending validation. Temporary test signature if no permanent secrets. No device acceptance yet.'

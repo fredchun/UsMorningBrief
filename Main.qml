@@ -7,7 +7,7 @@ ApplicationWindow {
     id: win
     visible: true
     width: 430; height: 780
-    title: "美股晨間報 R1.2"
+    title: "美股晨間報 R1.2.1"
     color: "#110e10"
     palette.window: "#171314"
     palette.base: "#211b20"

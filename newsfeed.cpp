@@ -1,6 +1,7 @@
 #include "newsfeed.h"
 #include <QTextDocumentFragment>
 #include <QUrlQuery>
+#include <QTimeZone>
 #include <algorithm>
 namespace {
 struct Source{const char* name;const char* endpoint;const char* category;int weight;bool search;};
@@ -36,7 +37,22 @@ bool relevant(QString title,QString summary,QString source){
 }
 QString plain(QString s){return QTextDocumentFragment::fromHtml(s).toPlainText().simplified();}
 QString unwrap(QString s){for(int i=0;i<4;i++){QUrlQuery q{QUrl(s)};QString v;for(auto key:{"url","u","target","redirect","redirect_uri","redir","r","ru","dest","destination"}){v=q.queryItemValue(key,QUrl::FullyDecoded);if(!v.isEmpty())break;}if(!v.startsWith("https://")||v==s)break;s=v;}return s;}
-qint64 date(QString s){s=s.trimmed();auto d=QDateTime::fromString(s,Qt::RFC2822Date);if(!d.isValid())d=QDateTime::fromString(s,Qt::ISODate);if(!d.isValid()||d.timeSpec()==Qt::LocalTime)return 0;return d.toSecsSinceEpoch();}
+qint64 date(QString s){
+ s=s.trimmed();
+ // RSS RFC822 commonly spells UTC as GMT; parse explicit offsets independently of Qt's locale.
+ static const QRegularExpression r(R"(^(?:[A-Za-z]{3},?\s+)?(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4})\s+(\d{2}):(\d{2})(?::(\d{2}))?\s+(GMT|UTC|UT|Z|[+-]\d{2}:?\d{2}|EST|EDT|CST|CDT|MST|MDT|PST|PDT)$)",QRegularExpression::CaseInsensitiveOption);
+ auto m=r.match(s);if(m.hasMatch()){
+  const QStringList months={"jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"};
+  QDate day(m.captured(3).toInt(),months.indexOf(m.captured(2).toLower())+1,m.captured(1).toInt());
+  QTime time(m.captured(4).toInt(),m.captured(5).toInt(),m.captured(6).toInt());
+  if(!day.isValid()||!time.isValid())return 0;
+  auto zone=m.captured(7).toUpper();int offset=0;
+  if(zone.startsWith("+")||zone.startsWith("-")){auto digits=zone.mid(1).remove(':');int h=digits.left(2).toInt(),min=digits.right(2).toInt();if(h>23||min>59)return 0;offset=(h*60+min)*60*(zone.startsWith("-")?-1:1);}
+  else {const QMap<QString,int> named={{"EST",-5},{"EDT",-4},{"CST",-6},{"CDT",-5},{"MST",-7},{"MDT",-6},{"PST",-8},{"PDT",-7}};offset=named.value(zone,0)*3600;}
+  return QDateTime(day,time,QTimeZone::utc()).toSecsSinceEpoch()-offset;
+ }
+ auto d=QDateTime::fromString(s,Qt::ISODate);if(!d.isValid()||d.timeSpec()==Qt::LocalTime)return 0;return d.toSecsSinceEpoch();
+}
 QString key(QString s){return s.toLower().remove(QRegularExpression("[^a-z0-9\\p{L}]+"));}
 QStringList urls(QString query){QUrl b("https://www.bing.com/news/search"),g("https://news.google.com/rss/search");QUrlQuery bq,gq;gq.addQueryItem("q",query);gq.addQueryItem("hl","en-US");gq.addQueryItem("gl","US");gq.addQueryItem("ceid","US:en");query.remove(" when:3d");bq.addQueryItem("q",query);bq.addQueryItem("format","RSS");bq.addQueryItem("setlang","en-us");b.setQuery(bq);g.setQuery(gq);return {b.toString(QUrl::FullyEncoded),g.toString(QUrl::FullyEncoded)};}
 }
@@ -83,7 +99,7 @@ void NewsFeed::request(Job j){QNetworkRequest req{QUrl(j.urls.at(j.index))};req.
 void NewsFeed::done(Job j){--active;if(j.good)++ok;else ++failed;emit progress(QString("新聞更新中 %1/15").arg(ok+failed));pump();}
 bool NewsFeed::selfTest(){
  auto rss=QByteArray(R"(<rss><channel><item><title>Nvidia raises earnings guidance</title><link>https://example.com/nvda</link><pubDate>Tue, 08 Dec 2026 20:00:00 GMT</pubDate></item><item><title>Celebrity wedding</title><link>https://example.com/life</link></item></channel></rss>)");
- auto a=parse(rss,"CNBC Markets","其他",false);if(a.size()!=1||a[0].toMap().value("published").toLongLong()<=0)return false;
+ auto a=parse(rss,"CNBC Markets","其他",false);const auto expected=QDateTime(QDate(2026,12,8),QTime(20,0),QTimeZone::utc()).toSecsSinceEpoch();if(a.size()!=1||a[0].toMap().value("published").toLongLong()!=expected){qWarning()<<"RSS fixture failed"<<a<<"GMT timestamp"<<date("Tue, 08 Dec 2026 20:00:00 GMT")<<"expected"<<expected;return false;}if(date("Tue, 08 Dec 2026 15:00:00 -0500")!=expected||date("2026-12-08T20:00:00")!=0){qWarning()<<"timezone fixture failed";return false;}
  auto atom=QByteArray(R"(<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Federal Reserve rate decision</title><link href="https://example.com/fed"/><updated>2026-12-08T20:00:00Z</updated></entry></feed>)");
- return parse(atom,"Federal Reserve","總體政策",false).size()==1;
+ auto b=parse(atom,"Federal Reserve","總體政策",false);if(b.size()!=1||b[0].toMap().value("published").toLongLong()!=expected){qWarning()<<"Atom fixture failed"<<b;return false;}qInfo()<<"PASS RSS, Atom, explicit timezone, relevance fixtures";return true;
 }

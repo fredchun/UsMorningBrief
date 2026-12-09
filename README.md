@@ -1,2 +1,4 @@
-# 美股晨間報 R1.2 — headline integration preview
+# 美股晨間報 R1.2.1 — headline integration preview
 Original PreMarket market engine unchanged. Ported 15 default sources and headline relevance rules from FinanceEnglishReader_V4_9_22_OneFile.py. Search uses Bing then Google RSS as original. Qt asynchronous requests, six concurrent, timeout, no article prefetch. Re-rank when either update completes. Source errors do not block market. No manual JSON in UI. Original user-specific source settings, original article extraction/CNBC AMP, SQLite, AI translation, and end-to-end device tests pending. Private bundled user database not published. DXY/Taiwan night futures widget values pending verification. APK preview, signing same constraints as R1.1.
+
+R1.2.1: explicit RSS timezone parsing, exact timestamp fixture and failure diagnostics; no market or source changes.
