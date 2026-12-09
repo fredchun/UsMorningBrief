@@ -20,3 +20,6 @@ Single endpoint: Yahoo CAAS (original URL), CNBC AMP, or original publisher. Nec
 
 ## R1.4.3
 Adapted Yahoo Reader extraction and cleaning from archived FinanceEnglishReader Qt6 Ubuntu v1.1.6 Services.cpp (extractYahooReaderArticle, plainReaderLine, cleanParagraphs and articleTextIsComplete). Yahoo uses the original public Reader URL exclusively; CNBC and other sources use direct publisher URLs as in FinanceEnglishMemory v0.2.6 NewsService.cpp. No alternative URL retries. Existing JSON-LD/HTML parser retained for direct sites; completeness gate added. Strict descending score and normalized title/URL deduplication; direct links preferred to RSS redirects. Existing AI, signing, SQLite unchanged. User authorized live Android testing before actual network success is available here.
+
+## R1.4.4
+R1.4.3 user device confirmed CNBC only. Preserve CNBC route and parser. Restore v1.1.6 Google RPC escaped JSON decoding and other direct publisher HTML article/main/embedded JSON paragraph parsing within the original response. Add HTTP status, final host, byte count, elapsed and parser rejection diagnostics. Reuters short-wire acceptance limited to actual Reuters source and prose. No additional network fallback endpoints. Live non-CNBC verification pending.
