@@ -4,6 +4,7 @@
 class Brief;
 class MemoryDb:public QObject {
  Q_OBJECT
+ Q_PROPERTY(QString autoSaveStatus READ autoSaveStatus NOTIFY changed)
  Q_PROPERTY(bool ready READ ready NOTIFY changed)
  Q_PROPERTY(QString status READ status NOTIFY changed)
  Q_PROPERTY(QVariantList articles READ articles NOTIFY changed)
@@ -14,6 +15,8 @@ public:
  bool ready()const{return valid;}
  bool permission()const;
  QString status()const{return msg;}
+ QString autoSaveStatus()const{return autoMsg;}
+ void autoSave(QVariantMap article,QVariantList words);
  QVariantList articles()const{return saved;}
  Q_INVOKABLE void refresh();
  Q_INVOKABLE void grant();
@@ -25,7 +28,10 @@ signals:void changed();
 private:
  Brief* brief;
  QSqlDatabase db;
- QString path,msg;
+ QString path,msg,autoMsg,pendingPath;
+ QVariantList pendingAutosaves;
+ bool persistPending();
+ void flushAutosaves();
  bool valid=false;
  QVariantList saved;
  QTimer poll;
@@ -34,5 +40,5 @@ private:
  bool fail(QString);
  void updateLists();
  static bool compatible(QSqlDatabase&);
- static bool store(QSqlDatabase&,QVariantMap,QVariantMap);
+ static bool store(QSqlDatabase&,QVariantMap,QVariantList);
 };

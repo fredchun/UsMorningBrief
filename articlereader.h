@@ -30,7 +30,7 @@ public:
  Q_INVOKABLE void restore(QVariantMap);
  Q_INVOKABLE void cancel(){stop();message="已停止";emit changed();}
  static bool selfTest();
-signals:void changed();
+signals:void changed();void analysisCompleted(QVariantMap article,QVariantList vocabulary);
 private:
  Market*market;QNetworkAccessManager net;QPointer<QNetworkReply> pending;quint64 generation=0;bool working=false;
  QString headline,origin,link,message,analysis,zhTitle,secret,modelName="deepseek-v4-flash";

@@ -22,6 +22,9 @@ MemoryDb::MemoryDb(Brief*b,QObject*p):QObject(p),brief(b){
 #else
  path=QDir::homePath()+"/DaFuGui/Data/finance_english_memory.sqlite";
 #endif
+ pendingPath=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)+"/pending-vocab-save.json";
+ {QFile file(pendingPath);if(file.open(QIODevice::ReadOnly)){auto doc=QJsonDocument::fromJson(file.readAll());if(doc.isArray())pendingAutosaves=doc.toVariant().toList();}}
+ if(!pendingAutosaves.isEmpty())autoMsg=QString("待自動補存 %1 篇").arg(pendingAutosaves.size());
  db=QSqlDatabase::addDatabase("QSQLITE","morning_shared");
  db.setConnectOptions("QSQLITE_BUSY_TIMEOUT=3000");
  poll.setInterval(800);connect(&poll,&QTimer::timeout,this,[this]{
@@ -84,7 +87,42 @@ bool MemoryDb::openExisting(){
  if(!ok||!exec(db,"PRAGMA foreign_keys=ON")||!schema(db)){db.close();return fail("資料庫不相容或無法安全寫入，原資料保留");}
  valid=true;return true;
 }
-void MemoryDb::refresh(){if(!valid&&!openExisting())return;updateLists();}
+void MemoryDb::refresh(){if(!valid&&!openExisting())return;flushAutosaves();updateLists();}
+bool MemoryDb::persistPending(){
+ if(pendingAutosaves.isEmpty())return !QFile::exists(pendingPath)||QFile::remove(pendingPath);
+ if(!QDir().mkpath(QFileInfo(pendingPath).absolutePath()))return false;
+ QSaveFile file(pendingPath);if(!file.open(QIODevice::WriteOnly))return false;
+ auto bytes=QJsonDocument::fromVariant(pendingAutosaves).toJson(QJsonDocument::Compact);
+ if(file.write(bytes)!=bytes.size())return false;return file.commit();
+}
+void MemoryDb::autoSave(QVariantMap article,QVariantList words){
+ if(words.isEmpty()){autoMsg="本篇無新增候選單字";emit changed();return;}
+ QVariantMap entry{{"article",article},{"words",words}};
+ if(!pendingAutosaves.contains(entry))pendingAutosaves<<entry;
+ bool journalOk=persistPending();
+ if(!valid&&!openExisting()){
+  autoMsg=journalOk?"單字待存｜授權及原庫就緒後自動補存":"單字尚未儲存｜暫留本次執行，請先授權原庫";
+  emit changed();return;
+ }
+ flushAutosaves();updateLists();
+}
+void MemoryDb::flushAutosaves(){
+ if(!valid||pendingAutosaves.isEmpty())return;
+ qsizetype total=0;
+ while(!pendingAutosaves.isEmpty()){
+  auto entry=pendingAutosaves.first().toMap();auto words=entry.value("words").toList();
+  if(!store(db,entry.value("article").toMap(),words)){
+   bool ok=persistPending();
+   autoMsg=ok?"自動存檔失敗｜待補存，請按重試":"自動存檔失敗｜暫留本次執行，請勿關閉";
+   emit changed();return;
+  }
+  total+=words.size();pendingAutosaves.removeFirst();
+ }
+ bool cleared=persistPending();
+ autoMsg=QString("已自動存檔 %1 字｜重複不新增").arg(total);
+ if(!cleared)autoMsg+="｜待存紀錄尚未清除";
+ emit changed();
+}
 void MemoryDb::updateLists(){
  QVariantList words,a;QSqlQuery q(db);
  if(!q.exec("SELECT word,kk,pos,zh,example,example_zh,source_title FROM vocab ORDER BY created_at DESC,id DESC")){fail("單字讀取失敗");return;}
@@ -93,7 +131,7 @@ void MemoryDb::updateLists(){
  while(q.next())a<<QVariantMap{{"id",q.value(0)},{"title",q.value(1)},{"source",q.value(2)},{"created_at",q.value(3)}};
  saved=a;brief->setDbWords(words);msg=QString("共用原庫｜%1 單字・%2 文章").arg(words.size()).arg(saved.size());emit changed();
 }
-bool MemoryDb::store(QSqlDatabase&d,QVariantMap a,QVariantMap word){
+bool MemoryDb::store(QSqlDatabase&d,QVariantMap a,QVariantList words){
  QString title=a.value("title").toString().trimmed(),url=a.value("url").toString(),source=a.value("source").toString(),model=a.value("model").toString();
  auto pairs=a.value("paragraphs").toList();QStringList en,zh;bool translated=true;for(auto v:pairs){auto m=v.toMap();auto p=m.value("en").toString();if(p.trimmed().isEmpty())return false;en<<p;auto z=m.value("zh").toString();zh<<z;if(z.trimmed().isEmpty())translated=false;}
  QString body=en.join("\n\n"),chinese=translated?zh.join("\n\n"):QString("");
@@ -113,7 +151,8 @@ bool MemoryDb::store(QSqlDatabase&d,QVariantMap a,QVariantMap word){
   QString json=QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact));
   if(!exec(d,"INSERT INTO analyses(article_id,content_hash,model,result_json,created_at) SELECT ?,?,?,?,datetime('now') WHERE NOT EXISTS(SELECT 1 FROM analyses WHERE article_id=? AND content_hash=? AND model=? AND result_json=?)",{id,hash,model,json,id,hash,model,json}))return abort();
  }
- if(!word.isEmpty()){
+ for(const auto& item:words){
+  auto word=item.toMap();
   QString w=word.value("word").toString().trimmed(),meaning=word.value("zh").toString().trimmed();if(w.isEmpty()||meaning.isEmpty())return abort();
   auto kk=word.value("kk").toString(),pos=word.value("pos").toString(),ex=word.value("example_en").toString(),exzh=word.value("example_zh").toString(),form=word.value("word_form").toString();
   if(!exec(d,"INSERT INTO vocab(word,kk,pos,zh,example,source_title,word_form,example_zh,updated_at) VALUES(?,?,?,?,?,?,?,?,datetime('now')) ON CONFLICT(word) DO UPDATE SET kk=CASE WHEN TRIM(COALESCE(vocab.kk,''))='' THEN excluded.kk ELSE vocab.kk END,pos=CASE WHEN TRIM(COALESCE(vocab.pos,''))='' THEN excluded.pos ELSE vocab.pos END,zh=CASE WHEN TRIM(COALESCE(vocab.zh,''))='' THEN excluded.zh ELSE vocab.zh END,example=CASE WHEN TRIM(COALESCE(vocab.example,''))='' THEN excluded.example ELSE vocab.example END,example_zh=CASE WHEN TRIM(COALESCE(vocab.example_zh,''))='' THEN excluded.example_zh ELSE vocab.example_zh END,word_form=CASE WHEN TRIM(COALESCE(vocab.word_form,''))='' THEN excluded.word_form ELSE vocab.word_form END,source_title=CASE WHEN TRIM(COALESCE(vocab.source_title,''))='' THEN excluded.source_title ELSE vocab.source_title END,updated_at=excluded.updated_at",{w,kk,pos,meaning,ex,savedTitle,form,exzh}))return abort();
@@ -121,7 +160,7 @@ bool MemoryDb::store(QSqlDatabase&d,QVariantMap a,QVariantMap word){
  }
  if(!d.commit())return abort();return true;
 }
-bool MemoryDb::saveArticle(QVariantMap a,QVariantMap word){if(!valid&&!openExisting())return false;if(!store(db,a,word))return fail("儲存失敗：資料庫交易已回復");updateLists();msg=word.isEmpty()?"文章已保存至共用原庫":"單字已收藏，Widget 已同步";emit changed();return true;}
+bool MemoryDb::saveArticle(QVariantMap a,QVariantMap word){if(!valid&&!openExisting())return false;if(!store(db,a,word.isEmpty()?QVariantList{}:QVariantList{word}))return fail("儲存失敗：資料庫交易已回復");updateLists();msg=word.isEmpty()?"文章已保存至共用原庫":"單字已收藏，Widget 已同步";emit changed();return true;}
 QVariantMap MemoryDb::loadArticle(qint64 id){
  if(!valid)return {};QSqlQuery q(db);q.prepare("SELECT title,url,source,en,zh FROM articles WHERE id=?");q.addBindValue(id);if(!q.exec()||!q.next())return {};
  QVariantMap a{{"title",q.value(0)},{"url",q.value(1)},{"source",q.value(2)}};QString body=q.value(3).toString(),translation=q.value(4).toString();QVariantList p;
@@ -138,10 +177,14 @@ bool MemoryDb::selfTest(){
   if(d.open()&&exec(d,"CREATE TABLE articles(id INTEGER PRIMARY KEY,title TEXT,url TEXT,en TEXT,zh TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,source TEXT)")&&exec(d,"CREATE TABLE vocab(id INTEGER PRIMARY KEY,word TEXT COLLATE NOCASE UNIQUE,kk TEXT,pos TEXT,zh TEXT,example TEXT,source_title TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,word_form TEXT,example_zh TEXT,updated_at TEXT)")&&exec(d,"CREATE TABLE article_vocab(article_title TEXT,word TEXT COLLATE NOCASE,kk TEXT,pos TEXT,zh TEXT,example TEXT,PRIMARY KEY(article_title,word))")&&exec(d,"CREATE TABLE article_segments(article_id INTEGER,segment_index INTEGER,english_text TEXT,chinese_text TEXT,UNIQUE(article_id,segment_index))")&&exec(d,"CREATE TABLE analyses(id INTEGER PRIMARY KEY,article_id INTEGER,content_hash TEXT,model TEXT,result_json TEXT,created_at TEXT)")&&exec(d,"INSERT INTO vocab(word,zh) VALUES('margin','原有釋義')")){
    QVariantMap a{{"title","Fixture"},{"url","https://example.com"},{"source","fixture"},{"paragraphs",QVariantList{QVariantMap{{"en","Operating margin."},{"zh","營業利益率。"}}}}};
    QVariantMap w{{"word","margin"},{"zh","新釋義"}};
-   ok=compatible(d)&&store(d,a,w)&&store(d,a,w);
-   QSqlQuery q(d);ok=ok&&q.exec("SELECT COUNT(*),MAX(zh) FROM vocab")&&q.next()&&q.value(0).toInt()==1&&q.value(1).toString()=="原有釋義";
+   QVariantMap w2{{"word","liquidity"},{"zh","流動性"}};
+   ok=compatible(d)&&store(d,a,QVariantList{w,w2})&&store(d,a,QVariantList{w,w2});
+   QSqlQuery q(d);ok=ok&&q.exec("SELECT COUNT(*) FROM vocab")&&q.next()&&q.value(0).toInt()==2;
+   ok=ok&&q.exec("SELECT zh FROM vocab WHERE word=\'margin\'")&&q.next()&&q.value(0).toString()=="原有釋義";
    ok=ok&&q.exec("SELECT COUNT(*) FROM articles")&&q.next()&&q.value(0).toInt()==1;
-   ok=ok&&q.exec("SELECT COUNT(*) FROM article_vocab")&&q.next()&&q.value(0).toInt()==1;
+   ok=ok&&q.exec("SELECT COUNT(*) FROM article_vocab")&&q.next()&&q.value(0).toInt()==2;
+   QVariantMap w3{{"word","rollback_fixture"},{"zh","測試"}},bad{{"word","invalid"}};
+   ok=ok&&!store(d,a,QVariantList{w3,bad})&&q.exec("SELECT COUNT(*) FROM vocab WHERE word=\'rollback_fixture\'")&&q.next()&&q.value(0).toInt()==0;
   }d.close();
  }QSqlDatabase::removeDatabase("memory_fixture");qInfo()<<"Shared SQLite fixture"<<(ok?"PASS":"FAIL");return ok;
 }

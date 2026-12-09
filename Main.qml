@@ -186,8 +186,13 @@ ApplicationWindow {
       }
      }
      Text{Layout.fillWidth:true;color:"#b99560";text:articleReader.status;font.pixelSize:win.small;wrapMode:Text.Wrap;textFormat:Text.PlainText}
-     Text{visible:articleReader.ready&&!memoryDb.ready;Layout.fillWidth:true;color:"#eac58b";font.pixelSize:win.small;wrapMode:Text.Wrap;text:"收藏前請至「單字」授權並匯入共用原庫"}
+     Text{visible:articleReader.ready&&!memoryDb.ready;Layout.fillWidth:true;color:"#eac58b";font.pixelSize:win.small;wrapMode:Text.Wrap;text:"單字自動存檔需授權共用原庫"}
      Text{visible:articleReader.ready&&memoryDb.ready;Layout.fillWidth:true;color:"#b8a48b";font.pixelSize:win.small;wrapMode:Text.Wrap;text:memoryDb.status}
+     RowLayout{Layout.fillWidth:true;visible:articleReader.vocabulary.length>0
+      Text{Layout.fillWidth:true;text:memoryDb.autoSaveStatus;color:"#f3d092";font.pixelSize:win.small;wrapMode:Text.Wrap}
+      NavButton{visible:!memoryDb.ready;text:memoryDb.permission?"匯入原庫":"授權";Layout.preferredWidth:100;onClicked:{if(memoryDb.permission)memoryDb.importFile();else memoryDb.grant()}}
+      NavButton{visible:memoryDb.ready&&memoryDb.autoSaveStatus.indexOf("失敗")>=0;text:"重試";Layout.preferredWidth:65;onClicked:memoryDb.refresh()}
+     }
      ScrollView{id:readScroll;Layout.fillWidth:true;Layout.fillHeight:true;clip:true;contentWidth:availableWidth
       Column{width:readScroll.availableWidth;spacing:8
        Text{width:parent.width;text:articleReader.title;color:"#f3d092";font.pixelSize:win.base+2;wrapMode:Text.Wrap;textFormat:Text.PlainText}
@@ -201,15 +206,17 @@ ApplicationWindow {
          Text{visible:text.length>0;width:parent.width;text:modelData.zh;color:"#e9b6b6";font.pixelSize:win.base-2;wrapMode:Text.Wrap;textFormat:Text.PlainText}
         }
        }
+       Rectangle{visible:articleReader.vocabulary.length>0;width:parent.width;height:visible?42:0;radius:5;color:"#70282c";border.color:"#e1b66d";border.width:1
+        Text{anchors.centerIn:parent;text:"財經單字｜"+articleReader.vocabulary.length+" 字";color:"#ffe1a4";font.pixelSize:win.base;font.bold:true}
+       }
        Repeater{model:articleReader.vocabulary
-        delegate:Column{required property var modelData;width:parent.width;spacing:3
-         Rectangle{width:parent.width;height:1;color:"#614a35"}
-         RowLayout{width:parent.width
-          Text{Layout.fillWidth:true;text:modelData.word;color:"#f3d092";font.pixelSize:win.base+5;wrapMode:Text.Wrap;textFormat:Text.PlainText;TapHandler{onTapped:brief.speak(modelData.word)}}
-          NavButton{text:"＋";Layout.preferredWidth:48;enabled:memoryDb.ready;onClicked:memoryDb.saveArticle(articleReader.snapshot(),modelData)}
+        delegate:Rectangle{required property var modelData;width:parent.width;height:wordContent.implicitHeight+18;radius:6;color:"#412126";border.color:"#bc9158";border.width:1
+         Column{id:wordContent;anchors.top:parent.top;anchors.left:parent.left;anchors.right:parent.right;anchors.margins:9;spacing:4
+          Text{width:parent.width;text:modelData.word;color:"#ffda95";font.pixelSize:win.base+6;font.bold:true;wrapMode:Text.Wrap;textFormat:Text.PlainText;TapHandler{onTapped:brief.speak(modelData.word)}}
+          Text{width:parent.width;text:(modelData.kk?"["+modelData.kk+"]  ":"")+modelData.zh;color:"#ffd0d0";font.pixelSize:win.base;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+          Text{width:parent.width;text:modelData.example_en;color:"#f6e6d7";font.pixelSize:win.small+2;wrapMode:Text.Wrap;textFormat:Text.PlainText;TapHandler{onTapped:brief.speak(modelData.example_en)}}
+          Text{visible:text.length>0;width:parent.width;text:modelData.example_zh;color:"#efbcb8";font.pixelSize:win.small+1;wrapMode:Text.Wrap;textFormat:Text.PlainText}
          }
-         Text{width:parent.width;text:(modelData.kk?"["+modelData.kk+"]  ":"")+modelData.zh;color:"#e9b6b6";font.pixelSize:win.base;wrapMode:Text.Wrap;textFormat:Text.PlainText}
-         Text{width:parent.width;text:modelData.example_en+"\n"+modelData.example_zh;color:"#cfb9ac";font.pixelSize:win.small+1;wrapMode:Text.Wrap;textFormat:Text.PlainText}
         }
        }
       }

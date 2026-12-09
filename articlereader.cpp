@@ -406,7 +406,7 @@ void ArticleReader::analyze(){
  connect(r,&QNetworkReply::finished,this,[this,r,serial]{auto data=r->readAll();auto code=r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();bool ok=r->error()==QNetworkReply::NoError&&code==200;r->deleteLater();if(serial!=generation)return;pending=nullptr;
   if(!ok){fail(QString("AI 請求失敗（HTTP %1），請檢查 Key、模型、額度或網路").arg(code));return;}
   auto env=QJsonDocument::fromJson(data).object();auto choices=env.value("choices").toArray();auto choice=choices.isEmpty()?QJsonObject():choices.first().toObject();if(choice.value("finish_reason").toString()=="length"){fail("AI 回覆超出長度，未採用不完整結果");return;}
-  auto o=obj(choice.value("message").toObject().value("content").toString());QVariantList p,v;QString s,t;if(!result(o,original,p,v,s,t)){fail("AI 逐段回傳不完整，原文保留");return;}pairs=p;words=v;analysis=s;zhTitle=t;working=false;message="AI 精讀完成｜AI 內容仍需查核";emit changed();
+  auto o=obj(choice.value("message").toObject().value("content").toString());QVariantList p,v;QString s,t;if(!result(o,original,p,v,s,t)){fail("AI 逐段回傳不完整，原文保留");return;}pairs=p;words=v;analysis=s;zhTitle=t;working=false;message="AI 精讀完成｜AI 內容仍需查核";emit changed();emit analysisCompleted(snapshot(),words);
  });
 }
 bool ArticleReader::selfTest(){
