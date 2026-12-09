@@ -13,11 +13,11 @@ public:
  explicit Brief(Market*,QObject* parent=nullptr);
  QVariantList news()const{return ranked;}
  QVariantList vocab()const{return words;}
+ void setDbWords(QVariantList v){words=v;publish();emit changed();}
  bool newsBusy()const{return fetching;}
  Q_INVOKABLE void refreshNews();
  QString status()const{return message;}
  QString route()const{return pendingRoute;}
- Q_INVOKABLE bool importJson(QString);
  Q_INVOKABLE void openUrl(QString);
  Q_INVOKABLE void speak(QString);
  Q_INVOKABLE void clearRoute(){pendingRoute.clear();emit routeChanged();}

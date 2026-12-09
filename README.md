@@ -8,3 +8,6 @@ In-app public article extraction (JSON-LD and article paragraphs), original Deep
 
 ## R1.3.1
 Version shown in small text on market, news/reader and vocabulary screens, derived from the CMake project version. Gradle dependency cache and bounded retry for transient Maven/network errors. AI logic unchanged. R1.3 desktop tests passed but Android package failed on Maven HTTP 429; new APK pending CI.
+
+## R1.4.0
+Single existing PC-compatible SQLite at primary shared storage /DaFuGui/Data/finance_english_memory.sqlite. Android direct file access requires user-granted all-files access (Android 11+). The app opens only this path; explicit system file picker copies a user-selected standalone SQLite backup to a temporary file, validates schema and integrity, then installs only if no original exists. No empty fallback DB; no private bundled user data. Additive compatible fields only, transactions, preserve existing translations and word meanings. Article and word save, offline saved articles, widgets derived from DB. Android Keystore AES-GCM for API key in private prefs, not shared storage. Signing workflow unchanged. No device verification yet; existing older Android DB with pending WAL should be backed up/exported first.

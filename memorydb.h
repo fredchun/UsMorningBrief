@@ -1,0 +1,38 @@
+#pragma once
+#include <QtCore>
+#include <QtSql>
+class Brief;
+class MemoryDb:public QObject {
+ Q_OBJECT
+ Q_PROPERTY(bool ready READ ready NOTIFY changed)
+ Q_PROPERTY(QString status READ status NOTIFY changed)
+ Q_PROPERTY(QVariantList articles READ articles NOTIFY changed)
+ Q_PROPERTY(bool permission READ permission NOTIFY changed)
+public:
+ explicit MemoryDb(Brief*,QObject* parent=nullptr);
+ ~MemoryDb();
+ bool ready()const{return valid;}
+ bool permission()const;
+ QString status()const{return msg;}
+ QVariantList articles()const{return saved;}
+ Q_INVOKABLE void refresh();
+ Q_INVOKABLE void grant();
+ Q_INVOKABLE void importFile();
+ Q_INVOKABLE bool saveArticle(QVariantMap article,QVariantMap word={});
+ Q_INVOKABLE QVariantMap loadArticle(qint64 id);
+ static bool selfTest();
+signals:void changed();
+private:
+ Brief* brief;
+ QSqlDatabase db;
+ QString path,msg;
+ bool valid=false;
+ QVariantList saved;
+ QTimer poll;
+ bool openExisting();
+ bool schema(QSqlDatabase&);
+ bool fail(QString);
+ void updateLists();
+ static bool compatible(QSqlDatabase&);
+ static bool store(QSqlDatabase&,QVariantMap,QVariantMap);
+};

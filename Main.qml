@@ -152,7 +152,7 @@ ApplicationWindow {
   onOpened:{reading=false;settingsOpen=false;if(brief.news.length===0&&!brief.newsBusy)brief.refreshNews()}
   ColumnLayout{anchors.fill:parent;spacing:4
    RowLayout{Layout.fillWidth:true;spacing:3
-    NavButton{text:newsDialog.reading?"‹":"關閉";Layout.preferredWidth:72;onClicked:{if(newsDialog.reading){newsDialog.reading=false;newsDialog.settingsOpen=false}else newsDialog.close()}}
+    NavButton{text:newsDialog.reading?"‹":"關閉";Layout.preferredWidth:72;onClicked:{if(newsDialog.reading){articleReader.cancel();newsDialog.reading=false;newsDialog.settingsOpen=false}else newsDialog.close()}}
     Text{Layout.fillWidth:true;text:newsDialog.reading?"新聞精讀":"焦點新聞";color:"#eac58b";font.pixelSize:win.base;elide:Text.ElideRight}
     Text{text:win.versionLabel;color:"#b8a48b";font.pixelSize:12}
     NavButton{text:newsDialog.reading?"⚙":brief.newsBusy?"…":"更新";Layout.preferredWidth:68;enabled:newsDialog.reading||!brief.newsBusy;onClicked:{if(newsDialog.reading)newsDialog.settingsOpen=!newsDialog.settingsOpen;else brief.refreshNews()}}
@@ -176,15 +176,18 @@ ApplicationWindow {
       NavButton{text:"原文";Layout.fillWidth:true;enabled:!articleReader.busy;onClicked:articleReader.reload()}
       NavButton{text:"AI 精讀";Layout.fillWidth:true;enabled:articleReader.ready&&!articleReader.busy;onClicked:{if(articleReader.keyConfigured)articleReader.analyze();else newsDialog.settingsOpen=true}}
       NavButton{text:"原網頁";Layout.fillWidth:true;onClicked:brief.openUrl(articleReader.url)}
+      NavButton{text:"收藏";Layout.fillWidth:true;enabled:articleReader.ready&&!articleReader.busy;onClicked:memoryDb.saveArticle(articleReader.snapshot(),{})}
      }
      ColumnLayout{visible:newsDialog.settingsOpen;Layout.fillWidth:true
-      TextField{id:keyEdit;Layout.fillWidth:true;placeholderText:"DeepSeek API Key（本次使用）";echoMode:TextInput.Password;inputMethodHints:Qt.ImhHiddenText|Qt.ImhNoPredictiveText}
+      TextField{id:keyEdit;Layout.fillWidth:true;placeholderText:articleReader.keyConfigured?"已保存 Key（留空不改）":"DeepSeek API Key";echoMode:TextInput.Password;inputMethodHints:Qt.ImhHiddenText|Qt.ImhNoPredictiveText}
       RowLayout{Layout.fillWidth:true
        TextField{id:modelEdit;Layout.fillWidth:true;text:articleReader.model;placeholderText:"模型"}
        NavButton{text:"設定";onClicked:{articleReader.configure(keyEdit.text,modelEdit.text);keyEdit.clear();newsDialog.settingsOpen=false}}
       }
      }
      Text{Layout.fillWidth:true;color:"#b99560";text:articleReader.status;font.pixelSize:win.small;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+     Text{visible:articleReader.ready&&!memoryDb.ready;Layout.fillWidth:true;color:"#eac58b";font.pixelSize:win.small;wrapMode:Text.Wrap;text:"收藏前請至「單字」授權並匯入共用原庫"}
+     Text{visible:articleReader.ready&&memoryDb.ready;Layout.fillWidth:true;color:"#b8a48b";font.pixelSize:win.small;wrapMode:Text.Wrap;text:memoryDb.status}
      ScrollView{id:readScroll;Layout.fillWidth:true;Layout.fillHeight:true;clip:true;contentWidth:availableWidth
       Column{width:readScroll.availableWidth;spacing:8
        Text{width:parent.width;text:articleReader.title;color:"#f3d092";font.pixelSize:win.base+2;wrapMode:Text.Wrap;textFormat:Text.PlainText}
@@ -201,7 +204,10 @@ ApplicationWindow {
        Repeater{model:articleReader.vocabulary
         delegate:Column{required property var modelData;width:parent.width;spacing:3
          Rectangle{width:parent.width;height:1;color:"#614a35"}
-         Text{width:parent.width;text:modelData.word;color:"#f3d092";font.pixelSize:win.base+5;wrapMode:Text.Wrap;textFormat:Text.PlainText;TapHandler{onTapped:brief.speak(modelData.word)}}
+         RowLayout{width:parent.width
+          Text{Layout.fillWidth:true;text:modelData.word;color:"#f3d092";font.pixelSize:win.base+5;wrapMode:Text.Wrap;textFormat:Text.PlainText;TapHandler{onTapped:brief.speak(modelData.word)}}
+          NavButton{text:"＋";Layout.preferredWidth:48;enabled:memoryDb.ready;onClicked:memoryDb.saveArticle(articleReader.snapshot(),modelData)}
+         }
          Text{width:parent.width;text:(modelData.kk?"["+modelData.kk+"]  ":"")+modelData.zh;color:"#e9b6b6";font.pixelSize:win.base;wrapMode:Text.Wrap;textFormat:Text.PlainText}
          Text{width:parent.width;text:modelData.example_en+"\n"+modelData.example_zh;color:"#cfb9ac";font.pixelSize:win.small+1;wrapMode:Text.Wrap;textFormat:Text.PlainText}
         }
@@ -212,23 +218,49 @@ ApplicationWindow {
    }
   }
  }
+
  Dialog{id:vocabDialog;title:"財經單字";modal:true;anchors.centerIn:parent;width:win.width-10;height:win.height-65;standardButtons:Dialog.Close
-  ColumnLayout{anchors.fill:parent
-   Text{Layout.fillWidth:true;text:win.versionLabel;color:"#b8a48b";font.pixelSize:12;horizontalAlignment:Text.AlignRight}
-   Text{Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#eac58b";text:"原有 SQLite 單字庫尚待接入";font.pixelSize:win.small}
-   ListView{id:vocabList;Layout.fillWidth:true;Layout.fillHeight:true;clip:true;model:brief.vocab
-    delegate:Rectangle{required property var modelData;width:vocabList.width;height:Math.max(70,wordCol.implicitHeight+10);color:"#211b20"
-     RowLayout{anchors.fill:parent;anchors.margins:4
-      Column{id:wordCol;Layout.fillWidth:true
-       Text{width:parent.width;text:modelData.word||"";color:"#f3d092";font.pixelSize:win.base+6;font.bold:true;wrapMode:Text.Wrap}
-       Text{width:parent.width;text:modelData.kk||"";color:"#bfb0e9";font.pixelSize:win.small;wrapMode:Text.Wrap}
+  property bool showArticles:false
+  onOpened:{showArticles=false;memoryDb.refresh()}
+  ColumnLayout{anchors.fill:parent;spacing:4
+   RowLayout{Layout.fillWidth:true
+    Text{Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#eac58b";text:memoryDb.status;font.pixelSize:win.small}
+    Text{text:win.versionLabel;color:"#b8a48b";font.pixelSize:12}
+   }
+   RowLayout{visible:!memoryDb.ready;Layout.fillWidth:true
+    NavButton{text:"授權";visible:!memoryDb.permission;Layout.fillWidth:true;onClicked:memoryDb.grant()}
+    NavButton{text:"匯入原庫";visible:memoryDb.permission;Layout.fillWidth:true;onClicked:memoryDb.importFile()}
+    NavButton{text:"重讀";Layout.fillWidth:true;onClicked:memoryDb.refresh()}
+   }
+   Text{visible:!memoryDb.ready;Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#b8a48b";font.pixelSize:win.small;text:"/DaFuGui/Data/finance_english_memory.sqlite"}
+   RowLayout{visible:memoryDb.ready;Layout.fillWidth:true
+    NavButton{text:"單字";selected:!vocabDialog.showArticles;Layout.fillWidth:true;onClicked:vocabDialog.showArticles=false}
+    NavButton{text:"文章";selected:vocabDialog.showArticles;Layout.fillWidth:true;onClicked:vocabDialog.showArticles=true}
+    NavButton{text:"↻";Layout.preferredWidth:48;onClicked:memoryDb.refresh()}
+   }
+   StackLayout{Layout.fillWidth:true;Layout.fillHeight:true;currentIndex:vocabDialog.showArticles?1:0
+    ListView{id:vocabList;clip:true;model:brief.vocab
+     delegate:Rectangle{required property var modelData;width:vocabList.width;height:Math.max(70,wordCol.implicitHeight+10);color:"#211b20"
+      RowLayout{anchors.fill:parent;anchors.margins:4
+       Column{id:wordCol;Layout.fillWidth:true
+        Text{width:parent.width;text:modelData.word||"";color:"#f3d092";font.pixelSize:win.base+6;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+        Text{width:parent.width;text:modelData.kk||"";color:"#bfb0e9";font.pixelSize:win.small;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+       }
+       Text{Layout.preferredWidth:parent.width*.38;text:modelData.zh||"";color:"#e9b6b6";font.pixelSize:win.base;wrapMode:Text.Wrap;textFormat:Text.PlainText}
       }
-      Text{Layout.preferredWidth:parent.width*.38;text:modelData.zh||"";color:"#e9b6b6";font.pixelSize:win.base;wrapMode:Text.Wrap}
+      TapHandler{onTapped:brief.speak(modelData.word||"")}
      }
-     TapHandler{onTapped:brief.speak(modelData.word||"")}
+    }
+    ListView{id:savedList;clip:true;model:memoryDb.articles
+     delegate:Rectangle{required property var modelData;width:savedList.width;height:articleCol.implicitHeight+14;color:"#211b20"
+      Column{id:articleCol;anchors.left:parent.left;anchors.right:parent.right;anchors.top:parent.top;anchors.margins:7
+       Text{width:parent.width;text:modelData.title||"";color:"#f3d092";font.pixelSize:win.base;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+       Text{width:parent.width;text:(modelData.source||"")+"｜"+(modelData.created_at||"");color:"#b8a48b";font.pixelSize:win.small;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+      }
+      TapHandler{onTapped:{let a=memoryDb.loadArticle(modelData.id);if(!a.title)return;articleReader.restore(a);vocabDialog.close();newsDialog.open();newsDialog.reading=true}}
+     }
     }
    }
   }
  }
 }
-

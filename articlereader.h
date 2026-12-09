@@ -17,7 +17,7 @@ class ArticleReader:public QObject {
  Q_PROPERTY(bool keyConfigured READ keyConfigured NOTIFY changed)
  Q_PROPERTY(QString model READ model NOTIFY changed)
 public:
- explicit ArticleReader(Market*m,QObject*p=nullptr):QObject(p),market(m){}
+ explicit ArticleReader(Market*m,QObject*p=nullptr);
  QString title()const{return headline;} QString source()const{return origin;} QString url()const{return link;}
  QString status()const{return message;} QString summary()const{return analysis;} QString headlineZh()const{return zhTitle;}
  QVariantList paragraphs()const{return pairs;} QVariantList vocabulary()const{return words;}
@@ -26,6 +26,9 @@ public:
  Q_INVOKABLE void open(QVariantMap row);
  Q_INVOKABLE void reload();
  Q_INVOKABLE void analyze();
+ Q_INVOKABLE QVariantMap snapshot()const;
+ Q_INVOKABLE void restore(QVariantMap);
+ Q_INVOKABLE void cancel(){stop();message="已停止";emit changed();}
  static bool selfTest();
 signals:void changed();
 private:

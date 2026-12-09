@@ -32,13 +32,8 @@ Brief::Brief(Market*m,QObject*p):QObject(p),market(m){
  routeTimer.setInterval(1000);connect(&routeTimer,&QTimer::timeout,this,&Brief::pollRoute);routeTimer.start();
 }
 void Brief::refreshNews(){if(fetching)return;fetching=true;emit changed();feed.refresh();}
-void Brief::load(){QFile file(storage);if(!file.open(QIODevice::ReadOnly))return;auto obj=QJsonDocument::fromJson(file.readAll()).toVariant().toMap();headlines=obj.value("news").toList();words=obj.value("vocab").toList();cachedMarket=obj.value("cachedMarket").toMap();}
-void Brief::save(){QDir().mkpath(QFileInfo(storage).absolutePath());QSaveFile file(storage);if(file.open(QIODevice::WriteOnly)){file.write(QJsonDocument::fromVariant(QVariantMap{{"news",headlines},{"vocab",words},{"cachedMarket",cachedMarket}}).toJson(QJsonDocument::Compact));file.commit();}}
-bool Brief::importJson(QString input){QJsonParseError err;auto doc=QJsonDocument::fromJson(input.toUtf8(),&err);if(err.error!=QJsonParseError::NoError||!doc.isObject()){message="JSON 格式錯誤";emit changed();return false;}
- auto obj=doc.object();if((!obj.contains("news")&&!obj.contains("vocab"))||(obj.contains("news")&&!obj.value("news").isArray())||(obj.contains("vocab")&&!obj.value("vocab").isArray())){message="需要 news 或 vocab 陣列";emit changed();return false;}
- if(obj.contains("news")){QVariantList v;for(auto x:obj.value("news").toArray()){auto n=x.toObject().toVariantMap();if(n.value("title").toString().trimmed().isEmpty()||!webUrl(n.value("url").toString()))continue;v<<n;}headlines=v;}
- if(obj.contains("vocab")){QVariantList v;for(auto x:obj.value("vocab").toArray()){auto w=x.toObject().toVariantMap();if(!w.value("word").toString().trimmed().isEmpty())v<<w;}words=v;}
- rankNews();publish();message=QString("測試匯入：新聞 %1 則／單字 %2 筆（非原有 SQLite）").arg(headlines.size()).arg(words.size());emit changed();return true;}
+void Brief::load(){QFile file(storage);if(!file.open(QIODevice::ReadOnly))return;auto obj=QJsonDocument::fromJson(file.readAll()).toVariant().toMap();headlines=obj.value("news").toList();cachedMarket=obj.value("cachedMarket").toMap();}
+void Brief::save(){QDir().mkpath(QFileInfo(storage).absolutePath());QSaveFile file(storage);if(file.open(QIODevice::WriteOnly)){file.write(QJsonDocument::fromVariant(QVariantMap{{"news",headlines},{"cachedMarket",cachedMarket}}).toJson(QJsonDocument::Compact));file.commit();}}
 void Brief::rankNews(){std::vector<morning::Headline> n;std::map<std::string,morning::Quote> q;
  QSet<QString> cash;for(auto p:market->pages()){auto page=p.toList();if(page.value(2).toString()!="close")continue;for(auto i:page.value(3).toList())cash.insert(i.toList().value(1).toString());}
  auto quotes=market->roundQuotes();for(auto i=quotes.cbegin();i!=quotes.cend();++i){auto a=i.value().toMap();bool ok=false;double pct=a.value("pct").toDouble(&ok);bool ready=ok&&std::isfinite(pct)&&cash.contains(i.key())&&market->usQuoteReady(a)&&!a.value("close_unconfirmed").toBool();q[i.key().toStdString()]={pct,ready};}
