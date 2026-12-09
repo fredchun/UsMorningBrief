@@ -1,0 +1,12 @@
+package org.fred.morningbrief;
+import android.appwidget.*;
+import android.content.*;
+import android.widget.RemoteViews;
+import org.json.*;
+public class VocabWidget extends AppWidgetProvider {
+ static final int[] ROW={R.id.vocab_row_0,R.id.vocab_row_1,R.id.vocab_row_2,R.id.vocab_row_3,R.id.vocab_row_4},WORD={R.id.vocab_word_0,R.id.vocab_word_1,R.id.vocab_word_2,R.id.vocab_word_3,R.id.vocab_word_4},KK={R.id.vocab_kk_0,R.id.vocab_kk_1,R.id.vocab_kk_2,R.id.vocab_kk_3,R.id.vocab_kk_4},ZH={R.id.vocab_zh_0,R.id.vocab_zh_1,R.id.vocab_zh_2,R.id.vocab_zh_3,R.id.vocab_zh_4};
+ public void onUpdate(Context c,AppWidgetManager m,int[] ids){for(int id:ids)render(c,m,id);}
+ static void render(Context c,AppWidgetManager m,int id){JSONArray a=WidgetCache.read(c).optJSONArray("vocab");int count=a==null?0:a.length(),pages=Math.max(1,(count+4)/5);android.content.SharedPreferences p=c.getSharedPreferences(WidgetCache.PREF,0);int page=Math.max(0,Math.min(p.getInt("page_"+id,0),pages-1));RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.morning_vocab);for(int j=0;j<5;j++){JSONObject w=a==null?null:a.optJSONObject(page*5+j);v.setTextViewText(WORD[j],w==null?"":w.optString("word"));v.setTextViewText(KK[j],w==null?"":w.optString("kk"));v.setTextViewText(ZH[j],w==null?"":w.optString("zh"));v.setOnClickPendingIntent(ROW[j],w==null?WidgetCache.open(c,"vocab",103):WidgetCache.send(c,VocabWidget.class,"speak",id,page*5+j));}v.setTextViewText(R.id.vocab_page,count==0?"尚無單字":(page+1)+" / "+pages);v.setOnClickPendingIntent(R.id.vocab_prev,WidgetCache.send(c,VocabWidget.class,"page",id,Math.max(0,page-1)));v.setOnClickPendingIntent(R.id.vocab_next,WidgetCache.send(c,VocabWidget.class,"page",id,Math.min(pages-1,page+1)));m.updateAppWidget(id,v);}
+ public void onReceive(Context c,Intent i){super.onReceive(c,i);int id=i.getIntExtra("id",-1),value=i.getIntExtra("value",-1);if(id<0||value<0)return;if("page".equals(i.getAction())){c.getSharedPreferences(WidgetCache.PREF,0).edit().putInt("page_"+id,value).apply();render(c,AppWidgetManager.getInstance(c),id);}else if("speak".equals(i.getAction())){JSONArray a=WidgetCache.read(c).optJSONArray("vocab");JSONObject w=a==null?null:a.optJSONObject(value);if(w!=null)WidgetSpeech.say(c,w.optString("word"),goAsync());}}
+ public void onDeleted(Context c,int[] ids){for(int id:ids)c.getSharedPreferences(WidgetCache.PREF,0).edit().remove("page_"+id).apply();}
+}
