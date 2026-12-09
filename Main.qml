@@ -7,7 +7,7 @@ ApplicationWindow {
     id: win
     visible: true
     width: 430; height: 780
-    title: "美股晨間報 R1.2.1"
+    title: "美股晨間報 R1.3"
     color: "#110e10"
     palette.window: "#171314"
     palette.base: "#211b20"
@@ -141,18 +141,68 @@ ApplicationWindow {
         ColumnLayout{anchors.fill:parent;RowLayout{Layout.fillWidth:true;NavButton{text:"全"+win.quotesOnly.length+"筆報表";Layout.fillWidth:true;onClicked:details.body=market.auditReport()} NavButton{text:"複製報表";Layout.fillWidth:true;onClicked:{market.copyAudit();details.body=market.auditReport()}}}ScrollView{Layout.fillWidth:true;Layout.fillHeight:true;TextArea{text:details.body;readOnly:true;wrapMode:TextEdit.Wrap;font.pixelSize:win.base;selectByMouse:true}}}
     }
 
- Dialog{id:newsDialog;title:"焦點新聞";onOpened:{if(brief.news.length===0&&!brief.newsBusy)brief.refreshNews()}modal:true;anchors.centerIn:parent;width:win.width-10;height:win.height-65;standardButtons:Dialog.Close
-  ColumnLayout{anchors.fill:parent
-   Text{Layout.fillWidth:true;text:brief.status;color:"#b99560";wrapMode:Text.Wrap;font.pixelSize:win.small}
-   NavButton{text:brief.newsBusy?"更新中":"更新新聞";enabled:!brief.newsBusy;Layout.fillWidth:true;onClicked:brief.refreshNews()}
-   ListView{id:newsList;Layout.fillWidth:true;Layout.fillHeight:true;clip:true;model:brief.news
-    delegate:Rectangle{required property var modelData;width:newsList.width;height:newsCol.implicitHeight+16;color:"#211b20"
-     Column{id:newsCol;anchors.left:parent.left;anchors.right:parent.right;anchors.top:parent.top;anchors.margins:8;spacing:4
-      Text{width:parent.width;text:modelData.links+"  "+modelData.score+" 分";color:"#eac58b";font.pixelSize:win.small;wrapMode:Text.Wrap}
-      Text{width:parent.width;text:modelData.title;color:"#f6e6d7";font.bold:true;font.pixelSize:win.base;wrapMode:Text.Wrap}
-      Text{width:parent.width;text:modelData.source+"｜"+modelData.published;color:"#b8a48b";font.pixelSize:win.small;wrapMode:Text.Wrap}
+
+ Dialog{id:newsDialog;title:"";modal:true;anchors.centerIn:parent;width:win.width-6;height:win.height-50;standardButtons:Dialog.NoButton
+  property bool reading:false
+  property bool settingsOpen:false
+  onOpened:{reading=false;settingsOpen=false;if(brief.news.length===0&&!brief.newsBusy)brief.refreshNews()}
+  ColumnLayout{anchors.fill:parent;spacing:4
+   RowLayout{Layout.fillWidth:true;spacing:3
+    NavButton{text:newsDialog.reading?"‹":"關閉";Layout.preferredWidth:72;onClicked:{if(newsDialog.reading){newsDialog.reading=false;newsDialog.settingsOpen=false}else newsDialog.close()}}
+    Text{Layout.fillWidth:true;text:newsDialog.reading?"新聞精讀":"焦點新聞";color:"#eac58b";font.pixelSize:win.base;elide:Text.ElideRight}
+    NavButton{text:newsDialog.reading?"⚙":brief.newsBusy?"…":"更新";Layout.preferredWidth:68;enabled:newsDialog.reading||!brief.newsBusy;onClicked:{if(newsDialog.reading)newsDialog.settingsOpen=!newsDialog.settingsOpen;else brief.refreshNews()}}
+   }
+   StackLayout{Layout.fillWidth:true;Layout.fillHeight:true;currentIndex:newsDialog.reading?1:0
+    ColumnLayout{spacing:3
+     Text{Layout.fillWidth:true;text:brief.status;color:"#b99560";wrapMode:Text.Wrap;font.pixelSize:win.small}
+     ListView{id:newsList;Layout.fillWidth:true;Layout.fillHeight:true;clip:true;model:brief.news;reuseItems:true;boundsBehavior:Flickable.StopAtBounds
+      delegate:Rectangle{required property var modelData;width:newsList.width;height:newsCol.implicitHeight+14;color:"#211b20"
+       Column{id:newsCol;anchors.left:parent.left;anchors.right:parent.right;anchors.top:parent.top;anchors.margins:7;spacing:3
+        Text{width:parent.width;text:modelData.links+"  "+modelData.score+" 分";color:"#eac58b";font.pixelSize:win.small;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+        Text{width:parent.width;text:modelData.title;color:"#f6e6d7";font.pixelSize:win.base;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+        Text{width:parent.width;text:modelData.source+"｜"+modelData.published;color:"#b8a48b";font.pixelSize:win.small;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+       }
+       TapHandler{onTapped:{if(articleReader.busy)return;articleReader.open(modelData);newsDialog.reading=true;newsDialog.settingsOpen=false;readScroll.contentItem.contentY=0}}
+      }
      }
-     TapHandler{onTapped:brief.openUrl(modelData.url)}
+    }
+    ColumnLayout{spacing:4
+     RowLayout{Layout.fillWidth:true;spacing:3
+      NavButton{text:"原文";Layout.fillWidth:true;enabled:!articleReader.busy;onClicked:articleReader.reload()}
+      NavButton{text:"AI 精讀";Layout.fillWidth:true;enabled:articleReader.ready&&!articleReader.busy;onClicked:{if(articleReader.keyConfigured)articleReader.analyze();else newsDialog.settingsOpen=true}}
+      NavButton{text:"原網頁";Layout.fillWidth:true;onClicked:brief.openUrl(articleReader.url)}
+     }
+     ColumnLayout{visible:newsDialog.settingsOpen;Layout.fillWidth:true
+      TextField{id:keyEdit;Layout.fillWidth:true;placeholderText:"DeepSeek API Key（本次使用）";echoMode:TextInput.Password;inputMethodHints:Qt.ImhHiddenText|Qt.ImhNoPredictiveText}
+      RowLayout{Layout.fillWidth:true
+       TextField{id:modelEdit;Layout.fillWidth:true;text:articleReader.model;placeholderText:"模型"}
+       NavButton{text:"設定";onClicked:{articleReader.configure(keyEdit.text,modelEdit.text);keyEdit.clear();newsDialog.settingsOpen=false}}
+      }
+     }
+     Text{Layout.fillWidth:true;color:"#b99560";text:articleReader.status;font.pixelSize:win.small;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+     ScrollView{id:readScroll;Layout.fillWidth:true;Layout.fillHeight:true;clip:true;contentWidth:availableWidth
+      Column{width:readScroll.availableWidth;spacing:8
+       Text{width:parent.width;text:articleReader.title;color:"#f3d092";font.pixelSize:win.base+2;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+       Text{visible:text.length>0;width:parent.width;text:articleReader.headlineZh;color:"#e9b6b6";font.pixelSize:win.base;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+       Text{width:parent.width;text:articleReader.source;color:"#b8a48b";font.pixelSize:win.small;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+       Text{visible:text.length>0;width:parent.width;text:articleReader.summary;color:"#eac58b";font.pixelSize:win.small+2;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+       Repeater{model:articleReader.paragraphs
+        delegate:Column{required property var modelData;width:parent.width;spacing:4
+         Rectangle{width:parent.width;height:1;color:"#614a35"}
+         Text{width:parent.width;text:modelData.en;color:"#f6e6d7";font.pixelSize:win.base;wrapMode:Text.Wrap;textFormat:Text.PlainText;TapHandler{onTapped:brief.speak(modelData.en)}}
+         Text{visible:text.length>0;width:parent.width;text:modelData.zh;color:"#e9b6b6";font.pixelSize:win.base-2;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+        }
+       }
+       Repeater{model:articleReader.vocabulary
+        delegate:Column{required property var modelData;width:parent.width;spacing:3
+         Rectangle{width:parent.width;height:1;color:"#614a35"}
+         Text{width:parent.width;text:modelData.word;color:"#f3d092";font.pixelSize:win.base+5;wrapMode:Text.Wrap;textFormat:Text.PlainText;TapHandler{onTapped:brief.speak(modelData.word)}}
+         Text{width:parent.width;text:(modelData.kk?"["+modelData.kk+"]  ":"")+modelData.zh;color:"#e9b6b6";font.pixelSize:win.base;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+         Text{width:parent.width;text:modelData.example_en+"\n"+modelData.example_zh;color:"#cfb9ac";font.pixelSize:win.small+1;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+        }
+       }
+      }
+     }
     }
    }
   }

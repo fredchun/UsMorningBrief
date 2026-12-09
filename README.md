@@ -2,3 +2,6 @@
 Original PreMarket market engine unchanged. Ported 15 default sources and headline relevance rules from FinanceEnglishReader_V4_9_22_OneFile.py. Search uses Bing then Google RSS as original. Qt asynchronous requests, six concurrent, timeout, no article prefetch. Re-rank when either update completes. Source errors do not block market. No manual JSON in UI. Original user-specific source settings, original article extraction/CNBC AMP, SQLite, AI translation, and end-to-end device tests pending. Private bundled user database not published. DXY/Taiwan night futures widget values pending verification. APK preview, signing same constraints as R1.1.
 
 R1.2.1: explicit RSS timezone parsing, exact timestamp fixture and failure diagnostics; no market or source changes.
+
+## R1.3
+In-app public article extraction (JSON-LD and article paragraphs), original DeepSeek endpoint/model default and segment/KK conventions, market audit context. Explicit user-triggered AI only; API key is session memory only and never written to repo or logs. Direct public body fetch may fail on aggregators or paywalls; original link remains available. Full legacy Yahoo CAAS/CNBC/reader fallbacks and SQLite import/save not yet ported. English tap-to-speak. No market/ranking/feed changes. New parser and AI schema self-tests; live API and device acceptance pending.
