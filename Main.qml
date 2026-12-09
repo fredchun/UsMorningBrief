@@ -1,0 +1,178 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Window
+
+ApplicationWindow {
+    id: win
+    visible: true
+    width: 430; height: 780
+    title: "美股晨間報 R1.1"
+    color: "#110e10"
+    property var core: market.core
+    property real base: Math.max(21, Math.min(37, width/18))
+    property real small: Math.max(15, Math.min(22, base*0.72))
+    property real navSize: Math.max(18, Math.min(25, base*0.85))
+    // Presentation only; catalog and acquisition remain unchanged.
+    property var displayRows: {
+        let a=[], seen={}
+        let order=[2,3,4,5,6,7,8,9,10,11,12,13,14,1,0]
+        for(let i of order){
+            let p=market.pages[i]
+            if(!p)continue
+            let items=[]
+            for(let r of p[3]){
+                if(i===11 && (r[1]==="DX-Y.NYB"||r[1]==="TWD=X"))continue
+                if(seen[r[1]])continue
+                seen[r[1]]=true
+                items.push({header:false,row:r,kind:p[2]})
+            }
+            if(items.length){
+                a.push({header:true,row:[p[0],"",""],kind:p[2],count:items.length})
+                for(let item of items)a.push(item)
+            }
+        }
+        return a
+    }
+    property var quotesOnly: displayRows.filter(r=>!r.header)
+    property int validCount: {
+        let n=0
+        for(let r of quotesOnly){
+            let q=market.roundQuotes[r.row[1]]
+            let expected=market.asiaQuoteTarget(r.row[1])
+            if(q&&!q.error&&q.date&&(r.kind!=="close"||market.usQuoteReady(q))&&(!expected||q.date>=expected))n++
+        }
+        return n
+    }
+    function source(s){if(!s)return "";if(s.indexOf("Yahoo")===0)return "Yahoo";if(s.indexOf("鉅亨")===0)return "鉅亨";if(s.indexOf("FRED")===0)return "FRED";if(s.indexOf("Cboe")===0)return "Cboe";if(s.indexOf("央行")===0)return "央行";if(s.indexOf("ECB")===0)return "ECB";return s==="TWSE"?"證交所":s}
+
+    function detailText(sym){
+        let a=[market.status,market.diagnostics]
+        for(let item of quotesOnly){
+            let r=item.row
+            if(sym&&r[1]!==sym)continue
+            let q=market.quotes[r[1]]
+            a.push(r[0]+" "+r[1]+"｜"+r[2]+"\n"+(q&&!q.error?q.source+"｜"+q.date+" vs "+q.prev_date+"｜昨收 "+q.previous+"｜"+market.stamp(q):"無有效行情"))
+        }
+        return a.join("\n\n")
+    }
+    component NavButton: Button {
+        id: b
+        property bool selected: false
+        font.pixelSize: win.navSize; font.bold: true
+        implicitHeight: Math.max(44, win.navSize+22)
+        leftPadding: 4; rightPadding: 4
+        contentItem: Text {text:b.text; color:b.enabled?"#f3f5fb":"#a89985";font:b.font; horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter;fontSizeMode:Text.HorizontalFit;minimumPixelSize:15;elide:Text.ElideRight}
+        background: Rectangle {radius:5; color:b.selected?"#70282c":b.down?"#5d3235":"#302023";border.color:b.selected?"#ffd269":"#927044";border.width:b.selected?2:1}
+    }
+
+    Shortcut {sequence:"Esc";onActivated:win.showNormal()}
+    Connections { target: brief; function onRouteChanged(){ let r=brief.route; if(r==="news")newsDialog.open(); else if(r==="vocab")vocabDialog.open(); else if(r==="market"){newsDialog.close();vocabDialog.close()} if(r)brief.clearRoute() } }
+    ColumnLayout {
+        anchors.fill:parent;anchors.margins:5;anchors.topMargin:Qt.platform.os==="android"&&win.visibility!==Window.FullScreen?30:5;spacing:3
+        RowLayout {Layout.fillWidth:true; spacing:3
+            NavButton{text:"行情";selected:true;Layout.fillWidth:true;onClicked:{newsDialog.close();vocabDialog.close()}}
+            NavButton{text:"焦點新聞";Layout.fillWidth:true;onClicked:newsDialog.open()}
+            NavButton{text:"單字";Layout.fillWidth:true;onClicked:vocabDialog.open()}
+        }
+        Rectangle {Layout.fillWidth:true;Layout.preferredHeight:Math.max(40,win.base+14);color:"#49252a";radius:4
+            Text {anchors.fill:parent;anchors.margins:5;verticalAlignment:Text.AlignVCenter;text:"全球行情｜"+win.quotesOnly.length+" 項";color:"white";font.bold:true;font.pixelSize:win.base}
+        }
+        Text {Layout.fillWidth:true;text:(win.core.trading?"美股盤中｜":"美股交易日｜")+(win.core.date||"待更新");color:"#dfc39c";font.pixelSize:win.small}
+        Rectangle {Layout.fillWidth:true;Layout.preferredHeight:Math.max(33,win.small+15);color:"#261b1c";radius:4
+            Text {anchors.fill:parent;anchors.margins:3;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter;fontSizeMode:Text.HorizontalFit;minimumPixelSize:13;text:win.core.valid?(win.core.provisional?"核心參考 ":"核心 ")+win.core.direction+"  "+market.format(win.core.score,2,true)+"%｜"+win.core.weight+"% 權重":(market.busy?"核心資料更新中":("核心行情待核｜"+(win.core.date||"交易日曆待更新")+"｜"+win.core.weight+"%"));color:win.core.valid?(win.core.score>0?"#f5a4a9":win.core.score<0?"#22dc83":"#ffd269"):"#b8a48b";font.bold:true;font.pixelSize:win.small}
+        }
+
+        Rectangle {Layout.fillWidth:true;Layout.preferredHeight:Math.max(30,win.small+12);color:"#49252a"
+            Row {anchors.fill:parent;Repeater{model:["名稱／代號","收盤／報價","漲跌幅／金額"];delegate:Text{required property var modelData;width:parent.width/3;height:parent.height;text:modelData;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter;color:"#eac58b";font.bold:true;font.pixelSize:win.small}}}
+        }
+
+        ListView {
+            id:board;Layout.fillWidth:true;Layout.fillHeight:true;clip:true;model:win.displayRows;boundsBehavior:Flickable.StopAtBounds;reuseItems:true;flickableDirection:Flickable.VerticalFlick
+            ScrollBar.vertical:ScrollBar{policy:ScrollBar.AsNeeded;width:10}
+            delegate: Rectangle {
+                id:rowItem;required property var modelData;required property int index
+                width:board.width;height:modelData.header?Math.max(38,win.small+17):Math.max(80,win.base*2.9+14)
+                color:modelData.header?"#49252a":index%2?"#261b1c":"#171314"
+                property string sym:modelData.row[1]
+                property var q:market.quotes[sym]||({})
+                property var fresh:market.roundQuotes[sym]||({})
+                property bool valid:!!q.date&&!q.error&&(modelData.kind!=="close"||market.usQuoteReady(q))
+                property string asiaTarget:market.asiaQuoteTarget(sym)
+                property bool asiaPending:valid&&asiaTarget!==""&&q.date<asiaTarget
+                property int digits:sym.endsWith("=X")?4:sym==="HG=F"?3:2
+                property color trend:valid?(q.pct>0?"#f5a4a9":q.pct<0?"#22dc83":"#f3f5fb"):"#b8a48b"
+                property string shortDate:valid?(modelData.kind==="close"?(q.market_ts?market.stamp(q)+" 報價":q.date.slice(5)+(q.close_unconfirmed?" 參考":" 收盤"))+(market.usQuoteReady(q)?"":" 待核"):(q.market_ts?market.stamp(q)+(q.reference?" 報價":""):q.date.slice(5)+(q.reference?" 參考":q.daily_close?" 收盤":" 日線"))+(asiaPending?" 待核":"")):""
+                Text {visible:rowItem.modelData.header;anchors.fill:parent;anchors.leftMargin:9;verticalAlignment:Text.AlignVCenter;text:rowItem.modelData.header?rowItem.modelData.row[0]+"  ("+rowItem.modelData.count+")":"";color:"#ffd269";font.bold:true;font.pixelSize:win.small+3;elide:Text.ElideRight}
+                RowLayout {visible:!rowItem.modelData.header;anchors.fill:parent;anchors.margins:5;spacing:6
+                    Column {Layout.fillWidth:true;Layout.preferredWidth:1;spacing:2
+                        Text {width:parent.width;text:rowItem.modelData.row[0];color:"#f3f5fb";font.pixelSize:win.base;font.bold:true;wrapMode:Text.WrapAtWordBoundaryOrAnywhere;maximumLineCount:2;elide:Text.ElideRight}
+                        Text {width:parent.width;text:rowItem.sym;color:"#b8a48b";font.pixelSize:win.small;elide:Text.ElideRight}
+                    }
+                    Column {Layout.fillWidth:true;Layout.preferredWidth:1;spacing:2
+                        Text {width:parent.width;text:rowItem.valid?market.format(rowItem.q.price,rowItem.digits,false):"--";color:rowItem.valid?"#f3f5fb":"#b8a48b";font.bold:true;font.pixelSize:win.base;fontSizeMode:Text.Fit;minimumPixelSize:15;horizontalAlignment:Text.AlignRight}
+                        Text {width:parent.width;text:rowItem.valid?rowItem.shortDate+" "+win.source(rowItem.q.source)+(market.loaded&&(rowItem.fresh.error||rowItem.fresh.date!==rowItem.q.date||rowItem.fresh.source!==rowItem.q.source)?" 舊":""):market.busy?"讀取中":rowItem.q.error?(rowItem.sym==="DLELY"?"報價待核":"無資料"):"請按更新";color:"#b8a48b";font.pixelSize:win.small;wrapMode:Text.WrapAtWordBoundaryOrAnywhere;maximumLineCount:2;horizontalAlignment:Text.AlignRight;elide:Text.ElideRight}
+                    }
+                    Column {Layout.fillWidth:true;Layout.preferredWidth:1;spacing:2
+                        Text {width:parent.width;text:rowItem.valid?(rowItem.q.pct>0?"▲ ":rowItem.q.pct<0?"▼ ":"")+market.format(rowItem.q.pct,2,true)+"%":rowItem.q.error?"無資料":market.busy?"…":"--";color:rowItem.trend;font.pixelSize:win.base+5;font.bold:true;fontSizeMode:Text.Fit;minimumPixelSize:15;horizontalAlignment:Text.AlignRight}
+                        Text {width:parent.width;text:rowItem.valid?market.format(rowItem.q.change,rowItem.digits,rowItem.q.change!==0)+(rowItem.sym==="^TNX"?" 點":""):"";color:rowItem.trend;font.pixelSize:win.small+1;horizontalAlignment:Text.AlignRight;elide:Text.ElideRight}
+                    }
+                }
+
+                TapHandler {enabled:!rowItem.modelData.header;onTapped:{details.body=win.detailText(rowItem.sym);details.open()}}
+            }
+        }
+        Text {Layout.fillWidth:true;color:"#e7c983";font.pixelSize:win.small;text:"本輪可用 "+win.validCount+"/"+win.quotesOnly.length+"｜美亞日期檢查"}
+        Text {Layout.fillWidth:true;text:market.status;color:"#dfc39c";font.pixelSize:win.small;font.bold:true;wrapMode:Text.Wrap;maximumLineCount:2;elide:Text.ElideRight}
+        RowLayout {Layout.fillWidth:true;spacing:3
+            NavButton{text:"驗證";enabled:market.loaded&&!market.busy;Layout.fillWidth:true;onClicked:market.verify()}
+            NavButton{text:"詳情";Layout.fillWidth:true;onClicked:{details.body=win.detailText("");details.open()}}
+            NavButton{text:market.busy?"更新中":"更新";enabled:!market.busy;Layout.fillWidth:true;onClicked:market.refresh()}
+            NavButton{text:win.visibility===Window.FullScreen?"退出":"全屏";Layout.fillWidth:true;onClicked:win.visibility===Window.FullScreen?win.showNormal():win.showFullScreen()}
+        }
+    }
+    Dialog {id:details;property string body:"";title:"行情資料詳情";modal:true;anchors.centerIn:parent;width:Math.min(win.width-20,680);height:Math.min(win.height-20,560);standardButtons:Dialog.Close
+        ColumnLayout{anchors.fill:parent;RowLayout{Layout.fillWidth:true;NavButton{text:"全"+win.quotesOnly.length+"筆報表";Layout.fillWidth:true;onClicked:details.body=market.auditReport()} NavButton{text:"複製報表";Layout.fillWidth:true;onClicked:{market.copyAudit();details.body=market.auditReport()}}}ScrollView{Layout.fillWidth:true;Layout.fillHeight:true;TextArea{text:details.body;readOnly:true;wrapMode:TextEdit.Wrap;font.pixelSize:win.base;selectByMouse:true}}}
+    }
+
+ Dialog{id:newsDialog;title:"焦點新聞";modal:true;anchors.centerIn:parent;width:win.width-10;height:win.height-65;standardButtons:Dialog.Close
+  ColumnLayout{anchors.fill:parent
+   Text{Layout.fillWidth:true;text:brief.status;color:"#b99560";wrapMode:Text.Wrap;font.pixelSize:win.small}
+   NavButton{text:"匯入測試資料";Layout.fillWidth:true;onClicked:importDialog.open()}
+   ListView{id:newsList;Layout.fillWidth:true;Layout.fillHeight:true;clip:true;model:brief.news
+    delegate:Rectangle{required property var modelData;width:newsList.width;height:newsCol.implicitHeight+16;color:"#211b20"
+     Column{id:newsCol;anchors.left:parent.left;anchors.right:parent.right;anchors.top:parent.top;anchors.margins:8;spacing:4
+      Text{width:parent.width;text:modelData.links+"  "+modelData.score+" 分";color:"#eac58b";font.pixelSize:win.small;wrapMode:Text.Wrap}
+      Text{width:parent.width;text:modelData.title;color:"#f6e6d7";font.bold:true;font.pixelSize:win.base;wrapMode:Text.Wrap}
+      Text{width:parent.width;text:modelData.source+"｜"+modelData.published;color:"#b8a48b";font.pixelSize:win.small;wrapMode:Text.Wrap}
+     }
+     TapHandler{onTapped:brief.openUrl(modelData.url)}
+    }
+   }
+  }
+ }
+ Dialog{id:vocabDialog;title:"財經單字";modal:true;anchors.centerIn:parent;width:win.width-10;height:win.height-65;standardButtons:Dialog.Close
+  ColumnLayout{anchors.fill:parent
+   NavButton{text:"匯入測試資料";Layout.fillWidth:true;onClicked:importDialog.open()}
+   ListView{id:vocabList;Layout.fillWidth:true;Layout.fillHeight:true;clip:true;model:brief.vocab
+    delegate:Rectangle{required property var modelData;width:vocabList.width;height:Math.max(70,wordCol.implicitHeight+10);color:"#211b20"
+     RowLayout{anchors.fill:parent;anchors.margins:4
+      Column{id:wordCol;Layout.fillWidth:true
+       Text{width:parent.width;text:modelData.word||"";color:"#f3d092";font.pixelSize:win.base+6;font.bold:true;wrapMode:Text.Wrap}
+       Text{width:parent.width;text:modelData.kk||"";color:"#bfb0e9";font.pixelSize:win.small;wrapMode:Text.Wrap}
+      }
+      Text{Layout.preferredWidth:parent.width*.38;text:modelData.zh||"";color:"#e9b6b6";font.pixelSize:win.base;wrapMode:Text.Wrap}
+     }
+     TapHandler{onTapped:brief.speak(modelData.word||"")}
+    }
+   }
+  }
+ }
+ Dialog{id:importDialog;title:"匯入 JSON（測試）";modal:true;anchors.centerIn:parent;width:win.width-10;height:Math.min(win.height-50,460);standardButtons:Dialog.Ok|Dialog.Cancel
+  onAccepted:brief.importJson(importText.text)
+  ColumnLayout{anchors.fill:parent
+   Text{Layout.fillWidth:true;wrapMode:Text.Wrap;text:"news: title/source/url/published；vocab: word/kk/zh。取代對應測試快取，不改原單字庫。"}
+   ScrollView{Layout.fillWidth:true;Layout.fillHeight:true;TextArea{id:importText;placeholderText:'{"news":[],"vocab":[]}';wrapMode:TextEdit.Wrap}}
+  }
+ }
+}

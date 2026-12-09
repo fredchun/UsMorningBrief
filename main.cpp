@@ -1,0 +1,8 @@
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickStyle>
+#include <QIcon>
+#include "market.h"
+#include "brief.h"
+int main(int argc,char **argv){QGuiApplication app(argc,argv);app.setApplicationName("UsMorningBrief");app.setOrganizationName("Fred");app.setWindowIcon(QIcon(":/Morning-icon.png"));Market market;if(app.arguments().contains("--self-test"))return market.selfTest()?0:1;Brief brief(&market);QQuickStyle::setStyle("Basic");QQmlApplicationEngine engine;engine.rootContext()->setContextProperty("market",&market);engine.rootContext()->setContextProperty("brief",&brief);engine.loadFromModule("Fred.MorningBrief","Main");if(engine.rootObjects().isEmpty())return 1;return app.exec();}

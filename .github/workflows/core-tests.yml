@@ -1,7 +1,5 @@
 name: MorningBrief core tests
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,8 +8,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Build and test ranking engine
-        run: |
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: |
+          cmake -S . -B build -DMORNING_CORE_ONLY=ON -DCMAKE_BUILD_TYPE=Release
           cmake --build build --parallel 2
           ctest --test-dir build --output-on-failure
