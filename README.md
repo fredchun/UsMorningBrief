@@ -23,3 +23,6 @@ Adapted Yahoo Reader extraction and cleaning from archived FinanceEnglishReader 
 
 ## R1.4.4
 R1.4.3 user device confirmed CNBC only. Preserve CNBC route and parser. Restore v1.1.6 Google RPC escaped JSON decoding and other direct publisher HTML article/main/embedded JSON paragraph parsing within the original response. Add HTTP status, final host, byte count, elapsed and parser rejection diagnostics. Reuters short-wire acceptance limited to actual Reuters source and prose. No additional network fallback endpoints. Live non-CNBC verification pending.
+
+## R1.4.5
+Yahoo headline collection now uses the archived original stock-market-news listing endpoint, with SSR anchor and structured JSON parsing on that single response. No fabricated slug titles or publication dates; unknown dates remain unverified. Google RSS RPC uses explicit percent-encoded form data equivalent to Python urllib.parse.urlencode, original Fbv4je two-field request, decoded signature, cookie jar, and response error detail. CNBC/NVIDIA article parsing retained; only visible escaped HTML entities normalized after acceptance. No additional fallback endpoints. Device network validation pending.

@@ -12,7 +12,7 @@ signals:
  void progress(QString);
  void completed(QVariantList items,QString report);
 private:
- struct Job{QString name,category;QStringList urls;bool search=false;int index=0;int count=0;bool good=false;};
+ struct Job{QString name,category;QStringList urls;bool search=false,yahooListing=false;int index=0;int count=0;bool good=false;};
  QNetworkAccessManager net;
  QList<Job> jobs;
  QHash<QString,QVariantMap> collected;

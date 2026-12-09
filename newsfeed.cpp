@@ -9,7 +9,7 @@ const Source sources[]={
  {"Federal Reserve","https://www.federalreserve.gov/feeds/press_all.xml","總體政策",100,false},
  {"BLS","https://www.bls.gov/feed/bls_latest.rss","總體政策",98,false},
  {"SEC 8-K","https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&company=&dateb=&owner=include&start=0&count=100&output=atom","其他",99,false},
- {"Yahoo Finance","site:finance.yahoo.com (earnings OR guidance OR Federal Reserve OR FOMC OR CPI OR tariff OR export controls OR acquisition OR rate cut OR rate hike) when:3d","其他",97,true},
+ {"Yahoo Finance","https://finance.yahoo.com/topic/stock-market-news/","其他",97,false},
  {"Reuters Markets","site:reuters.com (Federal Reserve OR FOMC OR CPI OR earnings OR guidance OR tariff OR export controls OR semiconductor) (stocks OR markets) when:3d","其他",95,true},
  {"CNBC Markets","https://www.cnbc.com/id/100003114/device/rss/rss.html","其他",86,false},
  {"CNBC Technology","https://www.cnbc.com/id/19854910/device/rss/rss.html","AI晶片",82,false},
@@ -55,6 +55,57 @@ qint64 date(QString s){
 }
 QString key(QString s){return s.toLower().remove(QRegularExpression("[^a-z0-9\\p{L}]+"));}
 QStringList urls(QString query){QUrl b("https://www.bing.com/news/search"),g("https://news.google.com/rss/search");QUrlQuery bq,gq;gq.addQueryItem("q",query);gq.addQueryItem("hl","en-US");gq.addQueryItem("gl","US");gq.addQueryItem("ceid","US:en");query.remove(" when:3d");bq.addQueryItem("q",query);bq.addQueryItem("format","RSS");bq.addQueryItem("setlang","en-us");b.setQuery(bq);g.setQuery(gq);return {b.toString(QUrl::FullyEncoded),g.toString(QUrl::FullyEncoded)};}
+
+// Archived FinanceEnglishReader Qt6 v1.1.6 Services.cpp:
+// extractYahooListingCandidates / collectYahooListingJson, one original listing.
+// Only retain actual article URLs and titles, never create a title or timestamp from a slug.
+QUrl yahooArticleUrl(QString value,const QUrl& base){
+ value=value.trimmed();value.replace("&amp;","&");value.replace("\\/","/");
+ QUrl u=base.resolved(QUrl(value));auto h=u.host().toLower();
+ if(u.scheme()!="https"||!(h=="finance.yahoo.com"||h.endsWith(".finance.yahoo.com"))||!u.path().contains("/news/")||!u.path().endsWith(".html",Qt::CaseInsensitive)||!u.userInfo().isEmpty())return {};
+ u.setQuery(QString());u.setFragment(QString());return u;
+}
+QString listingUrlValue(QJsonValue v){
+ if(v.isString())return v.toString();if(v.isObject())for(auto k:{"url","href","canonicalUrl","canonicalURL","clickThroughUrl"}){auto s=listingUrlValue(v.toObject().value(k));if(!s.isEmpty())return s;}return {};
+}
+qint64 listingDate(QJsonObject o){
+ for(auto k:{"providerPublishTime","publishTime","publishedAt","datePublished","pubDate","publishedDate","published_time"}){auto v=o.value(k);if(v.isDouble()){auto t=qint64(v.toDouble());if(t>4102444800LL)t/=1000;if(t>946684800&&t<4102444800LL)return t;}else if(v.isString()){auto t=date(v.toString());if(t>0)return t;}}
+ return 0;
+}
+void collectYahooListingJson(const QJsonValue&v,const QUrl&base,QMap<QString,QVariantMap>&rows,int depth=0){
+ if(depth>45||rows.size()>=200)return;
+ if(v.isArray()){for(auto x:v.toArray())collectYahooListingJson(x,base,rows,depth+1);return;}
+ if(!v.isObject())return;
+ auto o=v.toObject();QString title;
+ for(auto k:{"title","headline","name","displayName"}){auto t=plain(o.value(k).toString());if(t.size()>=12){title=t;break;}}
+ QUrl link;for(auto k:{"link","url","canonicalUrl","canonicalURL","clickThroughUrl"}){auto u=yahooArticleUrl(listingUrlValue(o.value(k)),base);if(!u.isEmpty()){link=u;break;}}
+ if(!title.isEmpty()&&!link.isEmpty()&&relevant(title,"","Yahoo Finance")){
+  auto url=link.toString(QUrl::FullyEncoded);auto t=listingDate(o);
+  auto prior=rows.value(url);
+  if(prior.isEmpty()||(t>0&&prior.value("published").toLongLong()==0))rows[url]=QVariantMap{{"title",title},{"url",url},{"source","Yahoo Finance"},{"published",t},{"category","其他"},{"summary",""}};
+ }
+ for(auto it=o.begin();it!=o.end();++it)if(it.value().isObject()||it.value().isArray())collectYahooListingJson(it.value(),base,rows,depth+1);
+}
+QVariantList parseYahooListing(const QByteArray&data,const QUrl&base,int limit){
+ QMap<QString,QVariantMap> rows;QString page=QString::fromUtf8(data);
+ // Same response: archived JSON and SSR anchor parsing; no additional HTTP request.
+ auto si=QRegularExpression("<script[^>]*(?:type=[\"']application/(?:ld\\+json|json)[\"']|id=[\"']__NEXT_DATA__[\"'])[^>]*>(.*?)</script\\s*>",QRegularExpression::CaseInsensitiveOption|QRegularExpression::DotMatchesEverythingOption).globalMatch(page);
+ while(si.hasNext()){auto raw=si.next().captured(1).trimmed();auto d=QJsonDocument::fromJson(raw.toUtf8());if(d.isArray())collectYahooListingJson(d.array(),base,rows);else if(d.isObject())collectYahooListingJson(d.object(),base,rows);}
+ auto ai=QRegularExpression("<a\\b([^>]*)href=[\"']([^\"']+)[\"']([^>]*)>(.*?)</a\\s*>",QRegularExpression::CaseInsensitiveOption|QRegularExpression::DotMatchesEverythingOption).globalMatch(page);
+ while(ai.hasNext()&&rows.size()<200){
+  auto m=ai.next();auto u=yahooArticleUrl(m.captured(2),base);if(u.isEmpty())continue;
+  auto url=u.toString(QUrl::FullyEncoded);if(rows.contains(url))continue;
+  QString title=plain(m.captured(4));auto hint=QRegularExpression(R"((?:aria-label|title)=["']([^"']+)["'])",QRegularExpression::CaseInsensitiveOption).match(m.captured(1)+" "+m.captured(3));
+  if(hint.hasMatch())title=plain(hint.captured(1));
+  if(title.size()<12||!relevant(title,"","Yahoo Finance"))continue;
+  rows[url]=QVariantMap{{"title",title},{"url",url},{"source","Yahoo Finance"},{"published",qint64(0)},{"category","其他"},{"summary",""}};
+ }
+ QVariantList out;for(auto row:rows)out<<row;
+ std::stable_sort(out.begin(),out.end(),[](auto a,auto b){return a.toMap().value("published").toLongLong()>b.toMap().value("published").toLongLong();});
+ return out.mid(0,qMax(0,limit));
+}
+int originalLinkQuality(const QString& s){auto h=QUrl(s).host().toLower();return h=="news.google.com"||h=="bing.com"||h.endsWith(".bing.com")?0:1;}
+
 }
 QVariantList NewsFeed::parse(QByteArray data,QString source,QString category,bool search,int limit){
  QXmlStreamReader x(data);QVariantList out;int seen=0;
@@ -79,7 +130,7 @@ QVariantList NewsFeed::parse(QByteArray data,QString source,QString category,boo
 }
 void NewsFeed::refresh(){if(busy)return;busy=true;jobs.clear();collected.clear();active=next=ok=failed=0;
  QList<Source> sorted;for(auto s:sources)sorted<<s;std::stable_sort(sorted.begin(),sorted.end(),[](auto a,auto b){return a.weight>b.weight;});
- for(auto s:sorted){Job j;j.name=QString::fromUtf8(s.name);j.category=QString::fromUtf8(s.category);j.search=s.search;j.urls=s.search?urls(QString::fromUtf8(s.endpoint)):QStringList{QString::fromUtf8(s.endpoint)};jobs<<j;}
+ for(auto s:sorted){Job j;j.name=QString::fromUtf8(s.name);j.category=QString::fromUtf8(s.category);j.search=s.search;j.yahooListing=j.name=="Yahoo Finance";j.urls=s.search?urls(QString::fromUtf8(s.endpoint)):QStringList{QString::fromUtf8(s.endpoint)};jobs<<j;}
  emit progress("新聞更新中｜原有15個來源");pump();}
 void NewsFeed::pump(){while(active<6&&next<jobs.size()){++active;request(jobs.at(next++));}if(active==0&&next>=jobs.size()){
   busy=false;QVariantList a;for(auto v:collected)a<<v;
@@ -87,13 +138,14 @@ void NewsFeed::pump(){while(active<6&&next<jobs.size()){++active;request(jobs.at
   emit completed(a,QString("新聞來源 %1/15｜失敗 %2｜%3 則").arg(ok).arg(failed).arg(a.size()));
  }}
 void NewsFeed::request(Job j){QNetworkRequest req{QUrl(j.urls.at(j.index))};req.setTransferTimeout(6000);req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::NoLessSafeRedirectPolicy);
- req.setRawHeader("User-Agent","Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/122 Mobile Safari/537.36 FinanceEnglishReader/4.9.6");req.setRawHeader("Accept","application/rss+xml,application/xml,text/xml;q=0.9,text/html;q=0.6,*/*;q=0.4");req.setRawHeader("Accept-Language","en-US,en;q=0.9");
+ req.setRawHeader("User-Agent","Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/122 Mobile Safari/537.36 FinanceEnglishReader/4.9.6");req.setRawHeader("Accept","application/rss+xml,application/xml,text/xml;q=0.9,text/html;q=0.6,*/*;q=0.4");req.setRawHeader("Accept-Language","en-US,en;q=0.9");if(j.yahooListing){req.setRawHeader("Referer","https://finance.yahoo.com/");req.setRawHeader("Accept","text/html,application/json,*/*;q=0.8");req.setRawHeader("Accept-Encoding","identity");}
  auto*r=net.get(req);auto* timer=new QTimer(r);timer->setSingleShot(true);connect(timer,&QTimer::timeout,r,&QNetworkReply::abort);timer->start(7000);
- connect(r,&QNetworkReply::readyRead,r,[r]{if(r->bytesAvailable()>4000000)r->abort();});
+ connect(r,&QNetworkReply::readyRead,r,[r]{if(r->bytesAvailable()>8000000)r->abort();});
  connect(r,&QNetworkReply::finished,this,[this,r,j]()mutable{
-  auto data=r->readAll();bool valid=r->error()==QNetworkReply::NoError&&data.size()<=4000000;
-  if(valid){QXmlStreamReader probe(data);valid=probe.readNextStartElement()&&(probe.name()=="rss"||probe.name()=="feed"||probe.name()=="RDF");}
-  if(valid){j.good=true;auto list=parse(data,j.name,j.category,j.search,24-j.count);for(auto v:list){auto n=v.toMap();auto k=key(n.value("title").toString());if(k.isEmpty())continue;if(!collected.contains(k)){collected.insert(k,n);++j.count;}else if(n.value("published").toLongLong()>collected.value(k).value("published").toLongLong())collected[k]=n;}}
+  auto data=r->readAll();bool valid=r->error()==QNetworkReply::NoError&&data.size()<=8000000;QVariantList list;
+  if(valid&&j.yahooListing){list=parseYahooListing(data,r->url(),24-j.count);valid=!list.isEmpty();}
+  else if(valid){QXmlStreamReader probe(data);valid=probe.readNextStartElement()&&(probe.name()=="rss"||probe.name()=="feed"||probe.name()=="RDF");if(valid)list=parse(data,j.name,j.category,j.search,24-j.count);}
+  if(valid){j.good=true;for(auto v:list){auto n=v.toMap();auto k=key(n.value("title").toString());if(k.isEmpty())continue;if(!collected.contains(k)){collected.insert(k,n);++j.count;}else{auto old=collected.value(k);int a=originalLinkQuality(n.value("url").toString()),b=originalLinkQuality(old.value("url").toString());if(a>b||(a==b&&n.value("published").toLongLong()>old.value("published").toLongLong()))collected[k]=n;}}}
   r->deleteLater();++j.index;if(j.index<j.urls.size()&&j.count<24)request(j);else done(j);
  });}
 void NewsFeed::done(Job j){--active;if(j.good)++ok;else ++failed;emit progress(QString("新聞更新中 %1/15").arg(ok+failed));pump();}
@@ -101,5 +153,9 @@ bool NewsFeed::selfTest(){
  auto rss=QByteArray(R"(<rss><channel><item><title>Nvidia raises earnings guidance</title><link>https://example.com/nvda</link><pubDate>Tue, 08 Dec 2026 20:00:00 GMT</pubDate></item><item><title>Celebrity wedding</title><link>https://example.com/life</link></item></channel></rss>)");
  auto a=parse(rss,"CNBC Markets","其他",false);const auto expected=QDateTime(QDate(2026,12,8),QTime(20,0),QTimeZone::utc()).toSecsSinceEpoch();if(a.size()!=1||a[0].toMap().value("published").toLongLong()!=expected){qWarning()<<"RSS fixture failed"<<a<<"GMT timestamp"<<date("Tue, 08 Dec 2026 20:00:00 GMT")<<"expected"<<expected;return false;}if(date("Tue, 08 Dec 2026 15:00:00 -0500")!=expected||date("2026-12-08T20:00:00")!=0){qWarning()<<"timezone fixture failed";return false;}
  auto atom=QByteArray(R"(<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Federal Reserve rate decision</title><link href="https://example.com/fed"/><updated>2026-12-08T20:00:00Z</updated></entry></feed>)");
- auto b=parse(atom,"Federal Reserve","總體政策",false);if(b.size()!=1||b[0].toMap().value("published").toLongLong()!=expected){qWarning()<<"Atom fixture failed"<<b;return false;}qInfo()<<"PASS RSS, Atom, explicit timezone, relevance fixtures";return true;
+ auto b=parse(atom,"Federal Reserve","總體政策",false);if(b.size()!=1||b[0].toMap().value("published").toLongLong()!=expected){qWarning()<<"Atom fixture failed"<<b;return false;}auto listing=QByteArray(R"HTML(<html><a href="/news/nvidia-earnings-guidance-123456.html" aria-label="Nvidia raises earnings guidance">Read more</a><a href="https://evil.example/news/incorrect.html">Nvidia earnings forecast</a><script type="application/ld+json">{"headline":"Nvidia raises earnings guidance","url":"https://finance.yahoo.com/news/nvidia-earnings-guidance-123456.html","datePublished":"2026-12-08T20:00:00Z"}</script></html>)HTML");
+ auto y=parseYahooListing(listing,QUrl("https://finance.yahoo.com/topic/stock-market-news/"),24);if(y.size()!=1||y[0].toMap().value("published").toLongLong()!=expected||!y[0].toMap().value("url").toString().startsWith("https://finance.yahoo.com/news/")){qWarning()<<"Yahoo direct listing fixture failed"<<y;return false;}
+ auto unknown=parseYahooListing(QByteArray(R"HTML(<a href="/news/nvidia-earnings-guidance-123456.html" aria-label="Nvidia raises earnings guidance">Read more</a>)HTML"),QUrl("https://finance.yahoo.com/topic/stock-market-news/"),24);
+ if(unknown.size()!=1||unknown[0].toMap().value("published").toLongLong()!=0){qWarning()<<"Yahoo undated fixture failed";return false;}
+ qInfo()<<"PASS RSS, Atom, Yahoo direct listing, explicit timezone, relevance fixtures";return true;
 }
