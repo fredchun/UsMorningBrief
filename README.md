@@ -29,3 +29,6 @@ Yahoo headline collection now uses the archived original stock-market-news listi
 
 ## R1.4.6
 Investing.com stock news now uses only https://www.investing.com/rss/news_25.rss instead of Bing/Google search. Accept only HTTPS Investing.com article paths ending with a numeric article ID; remove tracking query/fragment and discard old cached Investing.com intermediary URLs. Other sources, body parser, AI, database and signing unchanged. RSS live connectivity and publisher redirects not yet verified on Android; no fallback added.
+
+## R1.4.7
+Google redirect protocol updated from maintained SSujitX/google-news-url-decoder (2026-09): /rss/articles/{id} with original locale, signature and timestamp from same element, four-field Fbv4je envelope and request id, exact form encoding, same-origin redirects, X-Same-Domain header. Persist resolved publisher URL in current reader immediately even if body parsing fails. Existing successful direct sources and all body parsing unchanged. CI invokes actual Qt ArticleReader on a real Reuters RSS item and logs stages, resolved URL and paragraph count (not full copyrighted body). Live probe failure does not masquerade as a compile failure or a success; device APK remains a preview. No alternate endpoints or retries.

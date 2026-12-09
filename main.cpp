@@ -8,4 +8,31 @@
 #include "newsfeed.h"
 #include "articlereader.h"
 #include "memorydb.h"
-int main(int argc,char **argv){QGuiApplication app(argc,argv);app.setApplicationName("UsMorningBrief");app.setApplicationVersion(QStringLiteral(MORNING_VERSION));app.setOrganizationName("Fred");app.setWindowIcon(QIcon(":/Morning-icon.png"));Market market;if(app.arguments().contains("--self-test"))return (market.selfTest()&&NewsFeed::selfTest()&&ArticleReader::selfTest()&&MemoryDb::selfTest())?0:1;Brief brief(&market);ArticleReader reader(&market);MemoryDb memory(&brief);QQuickStyle::setStyle("Basic");QQmlApplicationEngine engine;engine.rootContext()->setContextProperty("market",&market);engine.rootContext()->setContextProperty("brief",&brief);engine.rootContext()->setContextProperty("articleReader",&reader);engine.rootContext()->setContextProperty("memoryDb",&memory);engine.loadFromModule("Fred.MorningBrief","Main");if(engine.rootObjects().isEmpty())return 1;return app.exec();}
+// CI-only entrypoint: real RSS -> same ArticleReader as Android. Never uses AI or stored user data.
+static int liveReutersProbe(QGuiApplication& app,Market& market){
+ app.setQuitOnLastWindowClosed(false);ArticleReader reader(&market);QNetworkAccessManager manager;
+ bool started=false;
+ QObject::connect(&reader,&ArticleReader::changed,&app,[&]{
+  if(!started)return;
+  qInfo().noquote()<<"ARTICLE_PROBE_STAGE"<<reader.status()<<"URL"<<reader.url();
+  if(reader.busy())return;
+  if(reader.ready()){qInfo().noquote()<<"ARTICLE_PROBE_BODY_OK"<<reader.paragraphs().size()<<"paragraphs"<<reader.url();app.exit(0);}
+  else {qWarning().noquote()<<"ARTICLE_PROBE_BODY_FAILED"<<reader.status();app.exit(2);}
+ });
+ QNetworkRequest req{QUrl("https://news.google.com/rss/search?q=site%3Areuters.com%20%28stocks%20OR%20markets%29%20when%3A3d&hl=en-US&gl=US&ceid=US%3Aen")};
+ req.setTransferTimeout(12000);req.setRawHeader("Accept","application/rss+xml,application/xml,text/xml");req.setRawHeader("User-Agent","Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/153 Safari/537.36");
+ auto*r=manager.get(req);
+ QObject::connect(r,&QNetworkReply::finished,&app,[&]{
+  const auto data=r->readAll();const auto status=r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();bool ok=r->error()==QNetworkReply::NoError;auto err=r->errorString();r->deleteLater();
+  qInfo().noquote()<<"ARTICLE_PROBE_FEED"<<status<<data.size()<<"bytes";
+  if(!ok){qWarning().noquote()<<"ARTICLE_PROBE_FEED_FAILED"<<err;app.exit(3);return;}
+  auto rows=NewsFeed::parse(data,"Reuters Markets","其他",true,24);
+  for(auto v:rows){auto row=v.toMap();const QUrl url(row.value("url").toString());if(url.host()!="news.google.com")continue;
+   qInfo().noquote()<<"ARTICLE_PROBE_SELECTED"<<row.value("title").toString()<<url.toString();
+   started=true;reader.open(row);return;
+  }qWarning()<<"ARTICLE_PROBE_NO_MATCHING_FEED_ITEM";app.exit(4);
+ });
+ QTimer::singleShot(55000,&app,[&]{qWarning()<<"ARTICLE_PROBE_TIMEOUT";app.exit(5);});
+ return app.exec();
+}
+int main(int argc,char **argv){QGuiApplication app(argc,argv);app.setApplicationName("UsMorningBrief");app.setApplicationVersion(QStringLiteral(MORNING_VERSION));app.setOrganizationName("Fred");app.setWindowIcon(QIcon(":/Morning-icon.png"));Market market;if(app.arguments().contains("--probe-reuters"))return liveReutersProbe(app,market);if(app.arguments().contains("--self-test"))return (market.selfTest()&&NewsFeed::selfTest()&&ArticleReader::selfTest()&&MemoryDb::selfTest())?0:1;Brief brief(&market);ArticleReader reader(&market);MemoryDb memory(&brief);QQuickStyle::setStyle("Basic");QQmlApplicationEngine engine;engine.rootContext()->setContextProperty("market",&market);engine.rootContext()->setContextProperty("brief",&brief);engine.rootContext()->setContextProperty("articleReader",&reader);engine.rootContext()->setContextProperty("memoryDb",&memory);engine.loadFromModule("Fred.MorningBrief","Main");if(engine.rootObjects().isEmpty())return 1;return app.exec();}
