@@ -68,7 +68,7 @@ void Brief::rankNews(){std::vector<morning::Headline> n;std::map<std::string,mor
  ranked.clear();for(auto&r:morning::rank(n,q,QDateTime::currentSecsSinceEpoch())){QStringList links;for(auto&l:r.links)links<<QString::fromStdString(l.symbol)+(l.hasQuote?QString(" %1%").arg(l.pct,0,'f',2):" 待核");ranked<<QVariantMap{{"title",QString::fromStdString(r.news.title)},{"source",QString::fromStdString(r.news.source)},{"url",QString::fromStdString(r.news.url)},{"published",r.news.published>0?QDateTime::fromSecsSinceEpoch(r.news.published).toLocalTime().toString("MM/dd HH:mm"):"時間待核"},{"links",links.join("｜")},{"score",r.score}};}}
 void Brief::publish(){save();
 #ifdef Q_OS_ANDROID
- auto c=QNativeInterface::QAndroidApplication::context();auto data=cachedMarket;if(wordsLoaded)data["vocab"]=words;if(!ranked.isEmpty())data["news"]=ranked.first();auto j=QJniObject::fromString(QString::fromUtf8(QJsonDocument::fromVariant(data).toJson(QJsonDocument::Compact)));QJniObject::callStaticMethod<void>("org/fred/morningbrief/WidgetCache","publish","(Landroid/content/Context;Ljava/lang/String;)V",c.object<jobject>(),j.object<jstring>());
+ auto c=QNativeInterface::QAndroidApplication::context();auto data=cachedMarket;if(widgetWordsDirty)data["vocab"]=words;if(!ranked.isEmpty())data["news"]=ranked.first();auto j=QJniObject::fromString(QString::fromUtf8(QJsonDocument::fromVariant(data).toJson(QJsonDocument::Compact)));QJniObject::callStaticMethod<void>("org/fred/morningbrief/WidgetCache","publish","(Landroid/content/Context;Ljava/lang/String;)V",c.object<jobject>(),j.object<jstring>());widgetWordsDirty=false;
 #endif
 }
 void Brief::openUrl(QString s){if(webUrl(s))QDesktopServices::openUrl(QUrl(s));}
