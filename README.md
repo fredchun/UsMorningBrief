@@ -5,3 +5,6 @@ R1.2.1: explicit RSS timezone parsing, exact timestamp fixture and failure diagn
 
 ## R1.3
 In-app public article extraction (JSON-LD and article paragraphs), original DeepSeek endpoint/model default and segment/KK conventions, market audit context. Explicit user-triggered AI only; API key is session memory only and never written to repo or logs. Direct public body fetch may fail on aggregators or paywalls; original link remains available. Full legacy Yahoo CAAS/CNBC/reader fallbacks and SQLite import/save not yet ported. English tap-to-speak. No market/ranking/feed changes. New parser and AI schema self-tests; live API and device acceptance pending.
+
+## R1.3.1
+Version shown in small text on market, news/reader and vocabulary screens, derived from the CMake project version. Gradle dependency cache and bounded retry for transient Maven/network errors. AI logic unchanged. R1.3 desktop tests passed but Android package failed on Maven HTTP 429; new APK pending CI.

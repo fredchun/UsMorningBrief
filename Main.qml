@@ -7,7 +7,8 @@ ApplicationWindow {
     id: win
     visible: true
     width: 430; height: 780
-    title: "美股晨間報 R1.3"
+    title: "美股晨間報 " + versionLabel
+    readonly property string versionLabel: "R" + Qt.application.version
     color: "#110e10"
     palette.window: "#171314"
     palette.base: "#211b20"
@@ -82,7 +83,10 @@ ApplicationWindow {
             NavButton{text:"單字";Layout.fillWidth:true;onClicked:vocabDialog.open()}
         }
         Rectangle {Layout.fillWidth:true;Layout.preferredHeight:Math.max(40,win.base+14);color:"#49252a";radius:4
-            Text {anchors.fill:parent;anchors.margins:5;verticalAlignment:Text.AlignVCenter;text:"全球行情｜"+win.quotesOnly.length+" 項";color:"white";font.bold:false;font.pixelSize:win.base}
+            RowLayout {anchors.fill:parent;anchors.margins:5
+                Text {Layout.fillWidth:true;text:"全球行情｜"+win.quotesOnly.length+" 項";color:"white";font.pixelSize:win.base;elide:Text.ElideRight}
+                Text {text:win.versionLabel;color:"#eac58b";font.pixelSize:12}
+            }
         }
         Text {Layout.fillWidth:true;text:(win.core.trading?"美股盤中｜":"美股交易日｜")+(win.core.date||"待更新");color:"#dfc39c";font.pixelSize:win.small}
         Rectangle {Layout.fillWidth:true;Layout.preferredHeight:Math.max(33,win.small+15);color:"#261b1c";radius:4
@@ -150,6 +154,7 @@ ApplicationWindow {
    RowLayout{Layout.fillWidth:true;spacing:3
     NavButton{text:newsDialog.reading?"‹":"關閉";Layout.preferredWidth:72;onClicked:{if(newsDialog.reading){newsDialog.reading=false;newsDialog.settingsOpen=false}else newsDialog.close()}}
     Text{Layout.fillWidth:true;text:newsDialog.reading?"新聞精讀":"焦點新聞";color:"#eac58b";font.pixelSize:win.base;elide:Text.ElideRight}
+    Text{text:win.versionLabel;color:"#b8a48b";font.pixelSize:12}
     NavButton{text:newsDialog.reading?"⚙":brief.newsBusy?"…":"更新";Layout.preferredWidth:68;enabled:newsDialog.reading||!brief.newsBusy;onClicked:{if(newsDialog.reading)newsDialog.settingsOpen=!newsDialog.settingsOpen;else brief.refreshNews()}}
    }
    StackLayout{Layout.fillWidth:true;Layout.fillHeight:true;currentIndex:newsDialog.reading?1:0
@@ -209,6 +214,7 @@ ApplicationWindow {
  }
  Dialog{id:vocabDialog;title:"財經單字";modal:true;anchors.centerIn:parent;width:win.width-10;height:win.height-65;standardButtons:Dialog.Close
   ColumnLayout{anchors.fill:parent
+   Text{Layout.fillWidth:true;text:win.versionLabel;color:"#b8a48b";font.pixelSize:12;horizontalAlignment:Text.AlignRight}
    Text{Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#eac58b";text:"原有 SQLite 單字庫尚待接入";font.pixelSize:win.small}
    ListView{id:vocabList;Layout.fillWidth:true;Layout.fillHeight:true;clip:true;model:brief.vocab
     delegate:Rectangle{required property var modelData;width:vocabList.width;height:Math.max(70,wordCol.implicitHeight+10);color:"#211b20"
