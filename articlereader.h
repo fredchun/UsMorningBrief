@@ -35,7 +35,10 @@ private:
  Market*market;QNetworkAccessManager net;QPointer<QNetworkReply> pending;quint64 generation=0;bool working=false;
  QString headline,origin,link,message,analysis,zhTitle,secret,modelName="deepseek-v4-flash";
  QStringList original;QVariantList pairs,words;
- void stop();void fail(QString);void requestArticle(QUrl);
+ struct Attempt{QUrl url;QString kind;QUrl article;QByteArray post;};
+ QList<Attempt> queue;QSet<QString> attempted;QStringList failures;QElapsedTimer budget;
+ void stop();void fail(QString);void requestArticle(QUrl);void nextArticle();void enqueue(QUrl,QString,QUrl={},QByteArray={},bool=false);void variants(QUrl,bool=false);
+ void acceptBody(QStringList,QUrl,QString);
  static QStringList extract(QByteArray);
  static bool result(QJsonObject,const QStringList&,QVariantList&,QVariantList&,QString&,QString&);
 };
