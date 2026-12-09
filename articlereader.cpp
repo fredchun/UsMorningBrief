@@ -244,29 +244,58 @@ QByteArray googleForm(QString id,qint64 stamp,QString signature){
 }
 
 
-// Official short administrative notices: only an official press-release URL,
-// matching headline, and substantive action paragraphs qualify.
-// This exception does not change the general news completeness threshold.
-QStringList fedShortNotice(QStringList rows,const QString& title,const QUrl& source){
- auto host=source.host().toLower();auto path=source.path().toLower();
- if(source.scheme()!="https"||!(host=="federalreserve.gov"||host=="www.federalreserve.gov")||!path.startsWith("/newsevents/pressreleases/")||!path.endsWith(".htm"))return {};
- auto t=title.toLower();
- if(!(t.contains("approval of application")||t.contains("enforcement action")||t.contains("termination of enforcement")||t.contains("civil money penalty")))return {};
- const QStringList action={"announced","issued","approved","approval","enforcement action","consent order","cease and desist","prohibition","civil money penalty","terminated","gave its approval","board also"};
- const QStringList institution={"federal reserve","the board","board of governors"};
- QStringList out;bool substantive=false;
- for(const auto& row:rows){auto p=row.simplified(),low=p.toLower();
-  bool excluded=false;for(auto k:{"for media inquiries","for release at","last update","enable javascript","official website","privacy policy","terms of use","contact us","skip to main","all rights reserved","monetary policy principles","freedom of information","board of governors of the federal reserve system provides"})if(low.contains(k)){excluded=true;break;}
-  if(excluded||p.size()<45||wordCount(p)<8||!p.contains(QRegularExpression("[.!?](?:[\"'’”)]?)(?:\\s|$)")))continue;
-  bool hasAction=false,hasInstitution=false;for(auto k:action)if(low.contains(k)){hasAction=true;break;}for(auto k:institution)if(low.contains(k)){hasInstitution=true;break;}
-  if(hasAction&&hasInstitution){substantive=true;out<<p;}else if(substantive&&hasAction)out<<p;
+// Fed official releases have their own article container and frequently contain
+// a single sentence plus line-broken/listed action details. No generic word-count gate.
+bool fedReleaseUrl(const QUrl& u){
+ auto h=u.host().toLower();
+ return u.scheme()=="https"&&(h=="www.federalreserve.gov"||h=="federalreserve.gov")&&u.userInfo().isEmpty()&&QRegularExpression("^/newsevents/pressreleases/[a-z]+[0-9]{8}[a-z]?\\.htm$",QRegularExpression::CaseInsensitiveOption).match(u.path()).hasMatch();
+}
+QString fedArticleRegion(const QString& html){
+ auto open=QRegularExpression(R"RX(<div\b[^>]*\bid\s*=\s*["']article["'][^>]*>)RX",QRegularExpression::CaseInsensitiveOption).match(html);
+ if(!open.hasMatch())return {};
+ auto start=open.capturedEnd();int depth=1;
+ auto tags=QRegularExpression(R"RX(</?div\b[^>]*>)RX",QRegularExpression::CaseInsensitiveOption).globalMatch(html,start);
+ while(tags.hasNext()){auto t=tags.next();if(t.captured().startsWith("</",Qt::CaseInsensitive)){if(--depth==0)return html.mid(start,t.capturedStart()-start);}else ++depth;}
+ return {};
+}
+QStringList fedOfficialNotice(const QString& html,const QString& title,const QUrl& url){
+ if(!fedReleaseUrl(url)||!titleMatches(title,html))return {};
+ auto region=fedArticleRegion(html);if(region.isEmpty())return {};
+ auto headings=QRegularExpression(R"RX(<h[1-6]\b[^>]*>([\s\S]*?)</h[1-6]\s*>)RX",QRegularExpression::CaseInsensitiveOption).globalMatch(region);
+ qsizetype start=-1;
+ while(headings.hasNext()){auto h=headings.next();if(matchTitle(title,clean(h.captured(1)))>=.82){start=h.capturedEnd();break;}}
+ if(start<0)return {};
+ region=region.mid(start);
+ region.remove(QRegularExpression(R"RX(<(?:script|style|nav|footer|aside)\b[^>]*>[\s\S]*?</(?:script|style|nav|footer|aside)\s*>)RX",QRegularExpression::CaseInsensitiveOption));
+ auto items=QRegularExpression(R"RX(<(p|li|h[2-6])\b[^>]*>([\s\S]*?)</\1\s*>)RX",QRegularExpression::CaseInsensitiveOption).globalMatch(region);
+ QStringList out;bool content=false;
+ while(items.hasNext()){
+  auto item=items.next();auto raw=item.captured(2);
+  raw.replace(QRegularExpression(R"RX(<br\s*/?>)RX",QRegularExpression::CaseInsensitiveOption),"\n");
+  // Decode entities without treating literal source text as an HTML template.
+  auto p=QTextDocumentFragment::fromHtml(raw.replace("\n","<br/>")).toPlainText();
+  QStringList lines;for(auto l:p.split('\n')){l=l.simplified();if(!l.isEmpty())lines<<l;}p=lines.join("\n");
+  if(p.isEmpty())continue;auto low=p.toLower();
+  bool boundary=false;
+  for(auto k:{"for media inquiries","last update:","additional enforcement actions can be searched","attachment (pdf)","board of governors of the federal reserve system provides","related links","for press inquiries","site policies"})if(low.startsWith(k)){boundary=true;break;}
+  if(boundary){if(content)break;continue;}
+  if(low.startsWith("for release at")||low.startsWith("for immediate release")||low.startsWith("please enable javascript")||low.startsWith("press release")||low.contains("privacy policy")||low.contains("skip to main content"))continue;
+  if(matchTitle(title,p)>.97&&p.size()<=title.size()+12)continue;
+  if(!content){
+   // Body must start with actual prose, not an isolated headline or link.
+   if(wordCount(p)<9||!p.contains(QRegularExpression("[.!?:](?:\\s|$)")))continue;
+   if(!low.contains("federal reserve")&&!low.contains("the board")&&!low.contains("committee")&&!low.contains("fomc"))continue;
+   content=true;
+  }
+  if(wordCount(p)>=2&&!out.contains(p))out<<p;
  }
- auto body=out.join("\n\n");if(!substantive||body.size()<120||wordCount(body)<20)return {};
- // Require content about this announcement, not an unrelated action.
+ auto body=out.join("\n\n");if(!content||body.size()<65||wordCount(body)<10)return {};
+ // A real institution-led announcement is enough, even if the operative
+ // action details are short fragments; require a title-topic overlap as well.
  auto tw=normalizedWordSet(title),bw=normalizedWordSet(body);
- for(auto common:{"federal","reserve","board","announces","issues","approval","application","enforcement","action","with","former","employee","the","of","by","for","and","termination"})tw.remove(common);
+ for(auto k:{"federal","reserve","board","the","of","by","for","and","with","from","at","announces","issues","releases","former","employee"})tw.remove(k);
  if(!tw.isEmpty()&&(tw&bw).isEmpty())return {};
- return out;
+ return cap(out);
 }
 
 }
@@ -329,7 +358,7 @@ void ArticleReader::nextArticle(){
   QNetworkReply*r;if(a.post.isEmpty())r=net.get(q);else{q.setRawHeader("Content-Type","application/x-www-form-urlencoded;charset=UTF-8");q.setRawHeader("Origin","https://news.google.com");r=net.post(q,a.post);}
   pending=r;timeout(r,a.kind=="reader"?14000:10000);connect(r,&QNetworkReply::readyRead,r,[r]{if(r->bytesAvailable()>8000000)r->abort();});
   connect(r,&QNetworkReply::finished,this,[this,r,serial,a]{auto data=r->readAll();auto code=r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();auto finalUrl=r->url();auto netError=r->errorString();auto ct=r->header(QNetworkRequest::ContentTypeHeader).toString();bool ok=r->error()==QNetworkReply::NoError&&data.size()<=8000000;r->deleteLater();if(serial!=generation)return;pending=nullptr;QString diag=QString("%1｜%2｜HTTP %3｜%4 B｜%5 秒").arg(a.kind,finalUrl.host()).arg(code).arg(data.size()).arg(budget.elapsed()/1000.0,0,'f',1);
-   if(!ok||!https(finalUrl)||restricted(finalUrl)){QString detail=(data.size()>8000000?QString("回應過大"):netError.left(110));if(a.kind=="rpc"&&code>=400&&!data.isEmpty())detail=QString::fromUtf8(data).simplified().left(180);fail(diag+"｜"+detail);return;}
+   if(!ok||!https(finalUrl)||restricted(finalUrl)){if(code==401){fail(diag+"｜原站要求身分驗證，請使用原網頁");return;}QString detail=(data.size()>8000000?QString("回應過大"):netError.left(110));if(a.kind=="rpc"&&code>=400&&!data.isEmpty())detail=QString::fromUtf8(data).simplified().left(180);fail(diag+"｜"+detail);return;}
    QString html=QString::fromUtf8(data);
    if(a.kind=="google"){
     if(!google(finalUrl)){variants(finalUrl,true);nextArticle();return;}
@@ -347,7 +376,7 @@ void ArticleReader::nextArticle(){
     if(legacyComplete(body,headline)){auto paragraphs=body.split("\n\n",Qt::SkipEmptyParts);acceptBody(cap(paragraphs),a.article,"Yahoo Reader");return;}failures<<diag+QString("｜正文 %1 字元未通過原庫驗證").arg(body.size());
    }else{
     if(google(finalUrl)){auto id=googleId(finalUrl);auto old=decodeOld(id);if(https(old))variants(old,true);else if(!id.isEmpty())enqueue(googleParamsPage(finalUrl),"google",finalUrl,{},true);}
-    else if(!accessBlocked(html)&&titleMatches(headline,html)){auto body=cnbc(finalUrl)?extract(data):archivedDirectBody(html,headline);auto shortFed=fedShortNotice(body,headline,finalUrl);if(!shortFed.isEmpty()){acceptBody(shortFed,finalUrl,"Fed 官方短篇公告");return;} auto full=body.join("\n\n");if(!body.isEmpty()&&(legacyComplete(full,headline)||(!cnbc(finalUrl)&&archivedReutersWire(full,finalUrl)))){acceptBody(body,finalUrl,"來源正文");return;}failures<<diag+QString("｜標題吻合｜正文 %1 字元未通過").arg(full.size());}
+    else if(!accessBlocked(html)&&titleMatches(headline,html)){if(fedReleaseUrl(finalUrl)){auto notice=fedOfficialNotice(html,headline,finalUrl);if(!notice.isEmpty()){acceptBody(notice,finalUrl,"Fed 官方公告");return;}fail(diag+"｜Fed 公告區域未通過驗證");return;}auto body=cnbc(finalUrl)?extract(data):archivedDirectBody(html,headline);auto full=body.join("\n\n");if(!body.isEmpty()&&(legacyComplete(full,headline)||(!cnbc(finalUrl)&&archivedReutersWire(full,finalUrl)))){acceptBody(body,finalUrl,"來源正文");return;}failures<<diag+QString("｜標題吻合｜正文 %1 字元未通過").arg(full.size());}
     else failures<<diag+(accessBlocked(html)?"｜來源拒絕":"｜標題不符");
    }
    nextArticle();
@@ -396,9 +425,13 @@ bool ArticleReader::selfTest(){
  auto params=googleParamsPage(QUrl("https://news.google.com/rss/articles/CBMifake?hl=en-GB&gl=GB&ceid=GB:en&oc=5"));
  if(params.path()!="/rss/articles/CBMifake"||QUrlQuery(params).queryItemValue("hl")!="en-GB"||QUrlQuery(params).queryItemValue("gl")!="GB"||QUrlQuery(params).hasQueryItem("oc")){qWarning()<<"RSS params locale fixture failed";return false;}
  QString sig;qint64 ts=0;if(!googleSignature("<div data-n-a-ts='1234567890' data-n-a-sg='a+b&amp;c'></div>",sig,ts)||sig!="a+b&c"||ts!=1234567890||googleSignature("<div data-n-a-ts='1234567890'></div><div data-n-a-sg='bad'></div>",sig,ts)){qWarning()<<"Paired signature fixture failed";return false;}
- const QUrl official("https://www.federalreserve.gov/newsevents/pressreleases/orders20261204a.htm");
- QString noticeTitle="Federal Reserve Board announces approval of application by Example Bancorp";
- QStringList shortNotice{"The Federal Reserve Board announced its approval of the application by Example Bancorp to merge with Example Community Bank and operate branches at its existing locations.","For media inquiries, please email the public affairs office or call the listed telephone number."};
- if(fedShortNotice(shortNotice,noticeTitle,official).size()!=1||!fedShortNotice(shortNotice,noticeTitle,QUrl("https://example.com/newsevents/pressreleases/orders20261204a.htm")).isEmpty()||!fedShortNotice(QStringList{"For media inquiries, please email the Federal Reserve Board public affairs office."},noticeTitle,official).isEmpty()||!fedShortNotice(shortNotice,"Federal Reserve monetary policy decision",official).isEmpty()){qWarning()<<"Fed short official notice fixture failed";return false;}
+ const QUrl official("https://www.federalreserve.gov/newsevents/pressreleases/enforcement20261112a.htm");
+ QString nt="Federal Reserve Board issues enforcement action with former employee of Example Bank";
+ QString sampleFed="<html><title>"+nt+"</title><div id='article'><div><h3>"+nt+"</h3><p>For release at 11:00 a.m. EST</p></div><p>The Federal Reserve Board on Thursday announced the execution of the enforcement action listed below:</p><p>Consent prohibition against Example Person<br>Former employee of Example Bank<br>Misappropriation of customer funds</p><p>Additional enforcement actions can be searched for here.</p><p>For media inquiries, please call.</p></div><p>Unrelated outside paragraph.</p></html>";
+ auto fed=fedOfficialNotice(sampleFed,nt,official);
+ if(fed.size()!=2||!fed.join(" ").contains("Former employee of Example Bank")||fed.join(" ").contains("media inquiries")||fed.join(" ").contains("Unrelated outside")||!fedOfficialNotice(sampleFed,nt,QUrl("https://example.com/newsevents/pressreleases/enforcement20261112a.htm")).isEmpty()){qWarning()<<"Fed short action fixture failed"<<fed;return false;}
+ QString survey="Federal Reserve Board releases results from survey of senior financial officers";
+ QString surveyHtml="<div id='article'><h3>"+survey+"</h3><p>The Federal Reserve Board on Friday released results from a survey of senior financial officers at banks.</p><p>The survey was conducted in collaboration with the Federal Reserve Bank of New York.</p><p>For media inquiries, please call.</p></div>";
+ if(fedOfficialNotice(surveyHtml,survey,QUrl("https://www.federalreserve.gov/newsevents/pressreleases/other20261120a.htm")).size()!=2||!fedOfficialNotice("<title>"+survey+"</title><div id='article'><h3>"+survey+"</h3><p>For media inquiries, please call.</p></div>",survey,official).isEmpty()){qWarning()<<"Fed survey or empty notice fixture failed";return false;}
  qInfo()<<"PASS article extraction, archived RPC, Python form encoding, legacy Yahoo Reader and AI segment validation";return true;
 }
