@@ -1,0 +1,26 @@
+name: Remove obsolete APKs (one-time)
+on:
+  push:
+    branches: [cleanup-old-apks-20261209]
+    paths: ['.github/workflows/cleanup-old-apks.yml']
+permissions:
+  contents: write
+  actions: write
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete exactly two superseded releases and build artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$GH_REPO" = "fredchun/UsMorningBrief"
+          for tag in r1.1-48205638868-1 r1.2.1-48208380128-1; do
+            gh release delete "$tag" --yes --repo "$GH_REPO"
+          done
+          for id in 16240800019 16237997059; do
+            gh api --method DELETE "repos/$GH_REPO/actions/artifacts/$id"
+          done
+          gh release list --repo "$GH_REPO"
