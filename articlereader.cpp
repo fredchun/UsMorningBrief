@@ -1,4 +1,5 @@
 #include "articlereader.h"
+#include "memorydb.h"
 #include <QTextDocumentFragment>
 #include <QUrlQuery>
 #include <QNetworkCookieJar>
@@ -317,11 +318,36 @@ ArticleReader::ArticleReader(Market*m,QObject*p):QObject(p),market(m){
  auto c=QNativeInterface::QAndroidApplication::context();secret=QJniObject::callStaticObjectMethod("org/fred/morningbrief/SecureSettings","load","(Landroid/content/Context;)Ljava/lang/String;",c.object<jobject>()).toString();auto model=QJniObject::callStaticObjectMethod("org/fred/morningbrief/SecureSettings","model","(Landroid/content/Context;)Ljava/lang/String;",c.object<jobject>()).toString();if(!model.isEmpty())modelName=model;
 #endif
 }
-void ArticleReader::configure(QString key,QString model){key=key.trimmed();model=model.trimmed();if(!key.isEmpty())secret=key;if(!model.isEmpty())modelName=model;message=secret.isEmpty()?"尚未設定 DeepSeek API Key":"DeepSeek 已設定（本次使用期間）";
-#ifdef Q_OS_ANDROID
- if(!secret.isEmpty()){auto c=QNativeInterface::QAndroidApplication::context();auto k=QJniObject::fromString(secret),m=QJniObject::fromString(modelName);bool ok=QJniObject::callStaticMethod<jboolean>("org/fred/morningbrief/SecureSettings","save","(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Z",c.object<jobject>(),k.object<jstring>(),m.object<jstring>());message=ok?"DeepSeek 設定已加密保存":"加密保存失敗，本次仍可使用";}
-#endif
- emit changed();}
+void ArticleReader::attachMemory(MemoryDb* db){
+ memory=db;connect(memory,&MemoryDb::changed,this,&ArticleReader::syncAiSettings);syncAiSettings();
+}
+void ArticleReader::syncAiSettings(){
+ if(!memory||!memory->ready()||!memory->permission())return;
+ if(!settingsLoaded){
+  settingsLoaded=true;auto stored=memory->aiSettings();auto key=stored.value("key").toString();
+  // Explicitly entered session key takes precedence; otherwise prefer the shared SQL
+  // setting over a legacy private Android Keystore value.
+  if(!secretPending&&!key.isEmpty()){
+   secret=key;auto model=stored.value("model").toString();if(!model.isEmpty())modelName=model;
+   secretSaved=true;secretStatus="Key 已保存於共用原庫｜自動讀取";emit changed();return;
+  }
+  if(!secret.isEmpty())secretPending=true;
+ }
+ if(!secretPending)return;
+ secretSaved=memory->saveAiSettings(secret,modelName);
+ if(secretSaved){secretPending=false;secretStatus="Key 已保存於共用原庫｜自動讀取";}
+ else secretStatus="Key 存檔失敗｜本次可用，請重試";
+ emit changed();
+}
+bool ArticleReader::configure(QString key,QString model){
+ key=key.trimmed();model=model.trimmed();
+ if(!key.isEmpty())secret=key;
+ if(!model.isEmpty())modelName=model;
+ if(secret.isEmpty()){secretStatus="請先輸入 API Key";emit changed();return false;}
+ secretPending=true;secretSaved=false;
+ secretStatus="Key 尚未存檔｜請授權並匯入共用原庫";
+ syncAiSettings();emit changed();return secretSaved;
+}
 QVariantMap ArticleReader::snapshot()const{return {{"title",headline},{"url",link},{"source",origin},{"model",modelName},{"paragraphs",pairs},{"summary",analysis},{"headlineZh",zhTitle}};}
 void ArticleReader::restore(QVariantMap a){stop();headline=a.value("title").toString();origin=a.value("source").toString();link=a.value("url").toString();pairs=a.value("paragraphs").toList();words=a.value("vocabulary").toList();analysis=a.value("summary").toString();zhTitle=a.value("headlineZh").toString();original.clear();for(auto v:pairs)original<<v.toMap().value("en").toString();message="已讀取收藏文章｜無須上網";emit changed();}
 void ArticleReader::stop(){++generation;if(pending){pending->abort();pending=nullptr;}working=false;}

@@ -17,6 +17,8 @@ public:
  QString status()const{return msg;}
  QString autoSaveStatus()const{return autoMsg;}
  void autoSave(QVariantMap article,QVariantList words);
+ QVariantMap aiSettings() const;
+ bool saveAiSettings(const QString& key,const QString& model);
  QVariantList articles()const{return saved;}
  Q_INVOKABLE void refresh();
  Q_INVOKABLE void grant();

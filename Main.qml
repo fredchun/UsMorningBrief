@@ -179,11 +179,13 @@ ApplicationWindow {
       NavButton{text:"收藏";Layout.fillWidth:true;enabled:articleReader.ready&&!articleReader.busy;onClicked:memoryDb.saveArticle(articleReader.snapshot(),{})}
      }
      ColumnLayout{visible:newsDialog.settingsOpen;Layout.fillWidth:true
-      TextField{id:keyEdit;Layout.fillWidth:true;placeholderText:articleReader.keyConfigured?"已保存 Key（留空不改）":"DeepSeek API Key";echoMode:TextInput.Password;inputMethodHints:Qt.ImhHiddenText|Qt.ImhNoPredictiveText}
+      Text{Layout.fillWidth:true;text:articleReader.keyStatus;color:"#f3d092";font.pixelSize:win.small;wrapMode:Text.Wrap}
+      TextField{id:keyEdit;Layout.fillWidth:true;placeholderText:articleReader.keySaved?"Key 已保存（留空不改）":"DeepSeek API Key";echoMode:TextInput.Password;inputMethodHints:Qt.ImhHiddenText|Qt.ImhNoPredictiveText}
       RowLayout{Layout.fillWidth:true
        TextField{id:modelEdit;Layout.fillWidth:true;text:articleReader.model;placeholderText:"模型"}
-       NavButton{text:"設定";onClicked:{articleReader.configure(keyEdit.text,modelEdit.text);keyEdit.clear();newsDialog.settingsOpen=false}}
+       NavButton{text:"保存";onClicked:{if(articleReader.configure(keyEdit.text,modelEdit.text)){keyEdit.clear();newsDialog.settingsOpen=false}}}
       }
+      NavButton{visible:!memoryDb.ready;Layout.fillWidth:true;text:memoryDb.permission?"匯入共用原庫":"授權共用資料夾";onClicked:{if(memoryDb.permission)memoryDb.importFile();else memoryDb.grant()}}
      }
      Text{Layout.fillWidth:true;color:"#b99560";text:articleReader.status;font.pixelSize:win.small;wrapMode:Text.Wrap;textFormat:Text.PlainText}
      Text{visible:articleReader.ready&&!memoryDb.ready;Layout.fillWidth:true;color:"#eac58b";font.pixelSize:win.small;wrapMode:Text.Wrap;text:"單字自動存檔需授權共用原庫"}

@@ -9,6 +9,14 @@ namespace {
 bool exec(QSqlDatabase&db,const QString&sql,const QVariantList&vals={}){
  QSqlQuery q(db);if(!q.prepare(sql))return false;for(auto v:vals)q.addBindValue(v);return q.exec();
 }
+bool aiTable(QSqlDatabase& db){return exec(db,"CREATE TABLE IF NOT EXISTS morningbrief_ai_settings (id INTEGER PRIMARY KEY CHECK(id=1), api_key TEXT NOT NULL, model TEXT NOT NULL)");}
+bool writeAi(QSqlDatabase& db,const QString& key,const QString& model){
+ return !key.trimmed().isEmpty()&&exec(db,"INSERT INTO morningbrief_ai_settings(id,api_key,model) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET api_key=excluded.api_key,model=excluded.model",{key,model});
+}
+QVariantMap readAi(const QSqlDatabase& db){
+ QSqlQuery q(db);if(!q.exec("SELECT api_key,model FROM morningbrief_ai_settings WHERE id=1")||!q.next())return {};
+ return {{"key",q.value(0)},{"model",q.value(1)}};
+}
 QSet<QString> cols(QSqlDatabase&db,QString table){QSqlQuery q(db);QSet<QString> a;if(q.exec("PRAGMA table_info("+table+")"))while(q.next())a.insert(q.value(1).toString());return a;}
 bool has(QSqlDatabase&db,QString table,QStringList names){auto a=cols(db,table);for(auto n:names)if(!a.contains(n))return false;return true;}
 #ifdef Q_OS_ANDROID
@@ -74,8 +82,11 @@ bool MemoryDb::schema(QSqlDatabase&d){
  bool ok=add("vocab","example_zh","TEXT DEFAULT ''")&&add("vocab","word_form","TEXT DEFAULT ''")&&add("vocab","updated_at","TEXT DEFAULT ''")
  &&exec(d,"CREATE TABLE IF NOT EXISTS article_segments(id INTEGER PRIMARY KEY AUTOINCREMENT,article_id INTEGER NOT NULL,segment_index INTEGER NOT NULL,english_text TEXT NOT NULL,chinese_text TEXT DEFAULT '',FOREIGN KEY(article_id) REFERENCES articles(id) ON DELETE CASCADE,UNIQUE(article_id,segment_index))")
  &&exec(d,"CREATE TABLE IF NOT EXISTS analyses(id INTEGER PRIMARY KEY AUTOINCREMENT,article_id INTEGER NOT NULL,content_hash TEXT NOT NULL,model TEXT NOT NULL,result_json TEXT NOT NULL,created_at TEXT NOT NULL,FOREIGN KEY(article_id) REFERENCES articles(id) ON DELETE CASCADE)");
+ ok=ok&&aiTable(d);
  if(!ok||!d.commit()){d.rollback();return false;}return true;
 }
+QVariantMap MemoryDb::aiSettings()const{return valid&&permission()?readAi(db):QVariantMap{};}
+bool MemoryDb::saveAiSettings(const QString& key,const QString& model){return valid&&permission()&&writeAi(db,key,model);}
 bool MemoryDb::openExisting(){
  if(db.isOpen())db.close();valid=false;
  if(!permission())return fail("請授權共用資料夾存取（僅使用 /DaFuGui/Data/）");
@@ -183,6 +194,10 @@ bool MemoryDb::selfTest(){
    ok=ok&&q.exec("SELECT zh FROM vocab WHERE word=\'margin\'")&&q.next()&&q.value(0).toString()=="原有釋義";
    ok=ok&&q.exec("SELECT COUNT(*) FROM articles")&&q.next()&&q.value(0).toInt()==1;
    ok=ok&&q.exec("SELECT COUNT(*) FROM article_vocab")&&q.next()&&q.value(0).toInt()==2;
+   ok=ok&&aiTable(d)&&writeAi(d,"fixture-key-one","fixture-model")&&readAi(d).value("key").toString()=="fixture-key-one";
+   ok=ok&&writeAi(d,"fixture-key-two","fixture-model-2")&&readAi(d).value("key").toString()=="fixture-key-two"&&readAi(d).value("model").toString()=="fixture-model-2"&&!writeAi(d,"","fixture");
+   ok=ok&&q.exec("SELECT COUNT(*) FROM morningbrief_ai_settings")&&q.next()&&q.value(0).toInt()==1;
+   ok=ok&&q.exec("SELECT COUNT(*) FROM vocab")&&q.next()&&q.value(0).toInt()==2;
    QVariantMap w3{{"word","rollback_fixture"},{"zh","測試"}},bad{{"word","invalid"}};
    ok=ok&&!store(d,a,QVariantList{w3,bad})&&q.exec("SELECT COUNT(*) FROM vocab WHERE word=\'rollback_fixture\'")&&q.next()&&q.value(0).toInt()==0;
   }d.close();

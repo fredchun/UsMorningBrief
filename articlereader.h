@@ -2,6 +2,7 @@
 #include <QtCore>
 #include <QtNetwork>
 #include "market.h"
+class MemoryDb;
 class ArticleReader:public QObject {
  Q_OBJECT
  Q_PROPERTY(QString title READ title NOTIFY changed)
@@ -14,6 +15,8 @@ class ArticleReader:public QObject {
  Q_PROPERTY(QVariantList vocabulary READ vocabulary NOTIFY changed)
  Q_PROPERTY(bool busy READ busy NOTIFY changed)
  Q_PROPERTY(bool ready READ ready NOTIFY changed)
+ Q_PROPERTY(QString keyStatus READ keyStatus NOTIFY changed)
+ Q_PROPERTY(bool keySaved READ keySaved NOTIFY changed)
  Q_PROPERTY(bool keyConfigured READ keyConfigured NOTIFY changed)
  Q_PROPERTY(QString model READ model NOTIFY changed)
 public:
@@ -22,7 +25,10 @@ public:
  QString status()const{return message;} QString summary()const{return analysis;} QString headlineZh()const{return zhTitle;}
  QVariantList paragraphs()const{return pairs;} QVariantList vocabulary()const{return words;}
  bool busy()const{return working;} bool ready()const{return !original.isEmpty();} bool keyConfigured()const{return !secret.isEmpty();} QString model()const{return modelName;}
- Q_INVOKABLE void configure(QString key,QString model);
+ QString keyStatus()const{return secretStatus;}
+ bool keySaved()const{return secretSaved;}
+ void attachMemory(MemoryDb* db);
+ Q_INVOKABLE bool configure(QString key,QString model);
  Q_INVOKABLE void open(QVariantMap row);
  Q_INVOKABLE void reload();
  Q_INVOKABLE void analyze();
@@ -34,6 +40,9 @@ signals:void changed();void analysisCompleted(QVariantMap article,QVariantList v
 private:
  Market*market;QNetworkAccessManager net;QPointer<QNetworkReply> pending;quint64 generation=0;bool working=false;
  QString headline,origin,link,message,analysis,zhTitle,secret,modelName="deepseek-v4-flash";
+ MemoryDb* memory=nullptr;bool secretSaved=false,secretPending=false,settingsLoaded=false;
+ QString secretStatus="尚未設定 API Key";
+ void syncAiSettings();
  QStringList original;QVariantList pairs,words;
  struct Attempt{QUrl url;QString kind;QUrl article;QByteArray post;};
  QList<Attempt> queue;QSet<QString> attempted;QStringList failures;QElapsedTimer budget;
