@@ -14,3 +14,6 @@ Single existing PC-compatible SQLite at primary shared storage /DaFuGui/Data/fin
 
 ## R1.4.1
 Restore selected-article URL resolution and public-text fallback paths from the original Python reader: legacy Google RSS URL and RPC, Yahoo title search (high similarity required), CAAS, regional public pages, CNBC AMP, public Jina Reader URL. Bounded attempts and deadline, title/body checks, no credentials sent to public reader, no fabricated full article. No change to SQLite, feed ranking, market or signing. Live site tests pending.
+
+## R1.4.2
+Single endpoint: Yahoo CAAS (original URL), CNBC AMP, or original publisher. Necessary RSS redirect decoding only. No regional retries, title search, third-party reader, or racing. Each chosen endpoint is legacy-informed, not benchmarked for speed. Existing AI, SQLite and market behavior retained.

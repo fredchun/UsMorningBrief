@@ -47,26 +47,13 @@ QString googleId(QUrl u){if(!google(u))return {};auto p=u.path().split('/',Qt::S
 QUrl decodeOld(QString id){auto bytes=QByteArray::fromBase64(id.toLatin1(),QByteArray::Base64UrlEncoding);if(bytes.size()<4||bytes.left(3)!=QByteArray::fromHex("081322"))return {};int i=3,n=0,shift=0;for(;i<bytes.size()&&shift<28;shift+=7){int b=static_cast<unsigned char>(bytes.at(i++));n|=(b&127)<<shift;if(!(b&128)){if(n<=0||n>bytes.size()-i)return {};auto u=QUrl(QString::fromUtf8(bytes.mid(i,n)));return https(u)?u:QUrl();}}return {};}
 QString decodedRpc(QJsonValue v,int depth=0){if(depth>18)return {};if(v.isArray()){auto a=v.toArray();if(a.size()>=2&&a.at(0).toString()=="garturlres"&&https(QUrl(a.at(1).toString())))return a.at(1).toString();for(auto x:a){auto t=decodedRpc(x,depth+1);if(!t.isEmpty())return t;}}else if(v.isObject()){for(auto x:v.toObject()){auto t=decodedRpc(x,depth+1);if(!t.isEmpty())return t;}}else if(v.isString()&&v.toString().contains("garturlres")){auto d=QJsonDocument::fromJson(v.toString().toUtf8());if(d.isArray())return decodedRpc(d.array(),depth+1);}return {};}
 QUrl rpcUrl(QByteArray bytes){for(auto line:bytes.split('\n')){auto d=QJsonDocument::fromJson(line.trimmed());if(d.isArray()){auto t=decodedRpc(d.array());if(!t.isEmpty())return QUrl(t);}}return {};}
-QStringList readerBody(QString raw,QString wanted){
- if(accessBlocked(raw))return {};auto lines=raw.replace("\r\n","\n").split('\n');int start=-1;double score=0;QStringList plain;for(auto l:lines){l=l.trimmed();l.remove(QRegularExpression("^#{1,6}\\s+"));l.replace(QRegularExpression("\\[([^\\]]+)\\]\\([^)]+\\)"),"\\1");l.remove("**");plain<<clean(l);}
- for(int i=0;i<plain.size();i++){auto t=plain[i];if(t.startsWith("Title:",Qt::CaseInsensitive)||t.size()>wanted.size()*2+30)continue;double m=matchTitle(wanted,t);if(m>=.82&&m>score){start=i;score=m;}}
- if(start<0)return {};
- QStringList a;for(int i=start+1;i<plain.size();i++){auto t=plain[i],l=t.toLower();
-  bool stop=false;for(auto k:{"view comments","terms and privacy policy","recommended stories","your privacy choices","copyright","more news","trending topics","related articles","more from cnbc","read more from"})if(l.startsWith(k))stop=true;if(stop)break;
-  if(lines[i].trimmed().startsWith("![")||lines[i].trimmed().startsWith("#")||lines[i].trimmed().startsWith("* ")||lines[i].trimmed().startsWith("- "))continue;
-  bool skip=false;for(auto k:{"story continues","most read","getty images","photo by","sign up","subscribe","advertisement","privacy policy","cookie","all rights reserved","min read","yahoo finance","sign in"})if(l.contains(k))skip=true;if(skip||t.size()<45)continue;
-  if(!QRegularExpression("[.!?](?:[\"'’”)]?)(?:\\s|$)").match(t).hasMatch())continue;if(!a.contains(t))a<<t;
- }return enough(a)?cap(a):QStringList();
-}
 QStringList caasBody(QJsonValue v,QString wanted,int depth=0){
  if(depth>35)return {};QStringList best;if(v.isArray()){for(auto x:v.toArray()){auto a=caasBody(x,wanted,depth+1);if(a.join(" ").size()>best.join(" ").size())best=a;}return best;}if(!v.isObject())return {};
  auto o=v.toObject();auto partner=o.value("partnerData").toObject();if(!partner.isEmpty()){QString title=partner.value("title").toString();if(title.isEmpty())title=partner.value("headline").toString();if(title.isEmpty())title=o.value("title").toString();if(title.isEmpty())title=o.value("headline").toString();
   if(matchTitle(wanted,title)>=.82){for(auto k:{"body","content","articleBody","article_body"}){auto value=partner.value(k);QStringList a;if(value.isString())a=splitBody(value.toString());else if(value.isArray()){for(auto b:value.toArray()){if(b.isString())a+=splitBody(b.toString());else for(auto key:{"text","content","body","value","html"}){auto t=b.toObject().value(key).toString();if(!t.isEmpty()){a+=splitBody(t);break;}}}}if(enough(a)&&a.join(" ").size()>best.join(" ").size())best=a;}}
  }for(auto x:o){if(x.isObject()||x.isArray()){auto a=caasBody(x,wanted,depth+1);if(a.join(" ").size()>best.join(" ").size())best=a;}}return cap(best);
 }
-QUrl yahooSearch(QString title,QString host){QUrl u("https://"+host+"/v1/finance/search");QUrlQuery q;q.addQueryItem("q",cleanedTitle(title));q.addQueryItem("quotesCount","0");q.addQueryItem("newsCount","20");q.addQueryItem("enableFuzzyQuery","false");u.setQuery(q);return u;}
-QUrl caasUrl(QString uuid,QString host){QUrl u("https://"+host+"/caas/content/article/");QUrlQuery q;q.addQueryItem("uuid",uuid);q.addQueryItem("appid","article2_csn");u.setQuery(q);return u;}
-
+QUrl caasUrl(QUrl article){QUrl u("https://ca.finance.yahoo.com/caas/content/article/");QUrlQuery q;q.addQueryItem("url",article.toString(QUrl::FullyEncoded));u.setQuery(q);return u;}
 }
 QStringList ArticleReader::extract(QByteArray data){
  QString html=QString::fromUtf8(data);QStringList candidates;QRegularExpression scripts("<script\\b[^>]*(?:application/(?:ld\\+json|json)|__NEXT_DATA__)[^>]*>([\\s\\S]*?)</script\\s*>",QRegularExpression::CaseInsensitiveOption);
@@ -98,41 +85,36 @@ void ArticleReader::open(QVariantMap row){stop();headline=row.value("title").toS
 void ArticleReader::reload(){
  stop();original.clear();pairs.clear();words.clear();analysis.clear();zhTitle.clear();queue.clear();attempted.clear();failures.clear();budget.start();
  auto u=tracking(QUrl(link));if(!https(u)||restricted(u)){fail("無有效公開原文網址");return;}
- bool isYahoo=yahoo(u)||origin.contains("Yahoo Finance",Qt::CaseInsensitive);
- if(google(u)){auto id=googleId(u);auto old=decodeOld(id);if(https(old))variants(old);else if(!id.isEmpty()){enqueue(QUrl("https://news.google.com/articles/"+id),"google",u);enqueue(QUrl("https://news.google.com/rss/articles/"+id),"google",u);}}
+ if(google(u)){auto id=googleId(u);auto old=decodeOld(id);if(https(old))variants(old);else if(!id.isEmpty())enqueue(QUrl("https://news.google.com/articles/"+id),"google",u);else{fail("原始新聞網址無法解析");return;}}
  else variants(u);
- if(isYahoo){enqueue(yahooSearch(headline,"query1.finance.yahoo.com"),"search",u);enqueue(yahooSearch(headline,"query2.finance.yahoo.com"),"search",u);}
- if(queue.isEmpty())enqueue(u,"html",u);working=true;nextArticle();
+ working=true;nextArticle();
 }
 void ArticleReader::enqueue(QUrl u,QString kind,QUrl article,QByteArray post,bool front){
- if(!https(u)||restricted(u)||queue.size()>=24)return;
+ if(!https(u)||restricted(u))return;queue.clear();
  Attempt a{u,kind,article,post};if(front)queue.prepend(a);else queue.append(a);
 }
-void ArticleReader::variants(QUrl u,bool front){
+void ArticleReader::variants(QUrl u,bool){
  u=tracking(u);if(!https(u)||google(u)||restricted(u))return;
- QList<QUrl> variants{u};
- if(cnbc(u)){auto path=u.path();QUrl amp=u;amp.setHost("www.cnbc.com");amp.setPath(path.startsWith("/amp/")?path.mid(4):"/amp"+path);amp.setQuery(QString());variants<<amp;}
- if(yahoo(u)){auto leaf=u.path().section('/',-1);for(auto host:{"au.finance.yahoo.com","sg.finance.yahoo.com","ca.finance.yahoo.com"}){QUrl mirror=u;mirror.setHost(host);if(leaf.endsWith(".html"))mirror.setPath("/news/"+leaf);mirror.setQuery(QString());variants<<mirror;}}
- // Reader is the legacy public-text service, for the same URL only. No credentials or private data sent.
- if(front){enqueue(QUrl("https://r.jina.ai/"+u.toString(QUrl::FullyEncoded)),"reader",u,{},true);for(int i=variants.size()-1;i>=0;i--)enqueue(variants[i],"html",u,{},true);}
- else {enqueue(u,"html",u);if(yahoo(u))enqueue(QUrl("https://r.jina.ai/"+u.toString(QUrl::FullyEncoded)),"reader",u);for(int i=1;i<variants.size();i++)enqueue(variants[i],"html",u);if(!yahoo(u))enqueue(QUrl("https://r.jina.ai/"+u.toString(QUrl::FullyEncoded)),"reader",u);}
+ if(yahoo(u)){enqueue(caasUrl(u),"caas",u);return;}
+ if(cnbc(u)){auto path=u.path();QUrl amp=u;amp.setHost("www.cnbc.com");if(!path.startsWith("/amp/"))amp.setPath("/amp"+path);amp.setQuery(QString());enqueue(amp,"html",u);return;}
+ enqueue(u,"html",u);
 }
 void ArticleReader::acceptBody(QStringList body,QUrl u,QString method){
- original=body;if(https(u)&&!google(u))link=u.toString();pairs.clear();for(auto p:original)pairs<<QVariantMap{{"en",p},{"zh",""}};queue.clear();working=false;message=QString("%1｜%2 段公開正文（可能非全文）").arg(method).arg(original.size());emit changed();
+ original=body;if(https(u)&&!google(u))link=u.toString();pairs.clear();for(auto p:original)pairs<<QVariantMap{{"en",p},{"zh",""}};queue.clear();working=false;message=QString("%1｜%2 段｜%3 秒（可能非全文）").arg(method).arg(original.size()).arg(budget.elapsed()/1000.0,0,'f',1);emit changed();
 }
 void ArticleReader::requestArticle(QUrl u){enqueue(u,"html",u);nextArticle();}
 void ArticleReader::nextArticle(){
  if(!working)return;
- while(!queue.isEmpty()&&budget.elapsed()<65000&&attempted.size()<12){
+ while(!queue.isEmpty()&&budget.elapsed()<15000&&attempted.size()<3){
   auto a=queue.takeFirst();auto key=a.kind+" "+a.url.toString(QUrl::FullyEncoded);if(attempted.contains(key))continue;attempted.insert(key);
   message=QString("正文取得 %1｜%2｜%3").arg(attempted.size()).arg(a.kind,a.url.host());emit changed();auto serial=generation;
-  QNetworkRequest q(a.url);q.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::NoLessSafeRedirectPolicy);q.setTransferTimeout(6500);q.setRawHeader("User-Agent","Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36");q.setRawHeader("Accept-Language","en-US,en;q=0.9");
-  q.setRawHeader("Accept",a.kind=="reader"?"text/plain,text/markdown":a.kind=="search"||a.kind=="caas"?"application/json,text/plain,*/*":"text/html,application/xhtml+xml,*/*");
-  if(a.kind=="google"||a.kind=="rpc")q.setRawHeader("Referer","https://news.google.com/");else if(yahoo(a.url)||a.kind=="search")q.setRawHeader("Referer","https://finance.yahoo.com/");
+  QNetworkRequest q(a.url);q.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::NoLessSafeRedirectPolicy);q.setTransferTimeout(4500);q.setRawHeader("User-Agent","Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36");q.setRawHeader("Accept-Language","en-US,en;q=0.9");
+  q.setRawHeader("Accept",a.kind=="caas"?"application/json,text/plain,*/*":"text/html,application/xhtml+xml,*/*");
+  if(a.kind=="google"||a.kind=="rpc")q.setRawHeader("Referer","https://news.google.com/");else if(yahoo(a.url))q.setRawHeader("Referer","https://finance.yahoo.com/");
   QNetworkReply*r;if(a.post.isEmpty())r=net.get(q);else{q.setHeader(QNetworkRequest::ContentTypeHeader,"application/x-www-form-urlencoded;charset=UTF-8");q.setRawHeader("Origin","https://news.google.com");r=net.post(q,a.post);}
-  pending=r;timeout(r,8000);connect(r,&QNetworkReply::readyRead,r,[r]{if(r->bytesAvailable()>8000000)r->abort();});
+  pending=r;timeout(r,5000);connect(r,&QNetworkReply::readyRead,r,[r]{if(r->bytesAvailable()>8000000)r->abort();});
   connect(r,&QNetworkReply::finished,this,[this,r,serial,a]{auto data=r->readAll();auto code=r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();auto finalUrl=r->url();bool ok=r->error()==QNetworkReply::NoError&&data.size()<=8000000;r->deleteLater();if(serial!=generation)return;pending=nullptr;
-   if(!ok||!https(finalUrl)||restricted(finalUrl)){failures<<a.kind+":"+QString::number(code);nextArticle();return;}
+   if(!ok||!https(finalUrl)||restricted(finalUrl)){fail(QString("%1｜HTTP %2｜未取得正文").arg(a.url.host()).arg(code));return;}
    QString html=QString::fromUtf8(data);
    if(a.kind=="google"){
     if(!google(finalUrl)){variants(finalUrl,true);nextArticle();return;}
@@ -143,13 +125,8 @@ void ArticleReader::nextArticle(){
      QString payload=QString::fromUtf8(QJsonDocument(args).toJson(QJsonDocument::Compact));QJsonArray rpc{QJsonArray{QJsonArray{"Fbv4je",payload}}};QUrlQuery form;form.addQueryItem("f.req",QString::fromUtf8(QJsonDocument(rpc).toJson(QJsonDocument::Compact)));enqueue(QUrl("https://news.google.com/_/DotsSplashUi/data/batchexecute"),"rpc",a.article,form.query(QUrl::FullyEncoded).toUtf8(),true);
     }else failures<<"Google 未解析轉址";
    }else if(a.kind=="rpc"){auto u=rpcUrl(data);if(https(u))variants(u,true);else failures<<"Google RPC 未取得網址";
-   }else if(a.kind=="search"){
-    auto rows=QJsonDocument::fromJson(data).object().value("news").toArray();QJsonObject best;double score=.85;for(auto v:rows){auto o=v.toObject();auto m=matchTitle(headline,o.value("title").toString());auto u=tracking(QUrl(o.value("link").toString()));if(m>=score&&https(u)&&!restricted(u)){score=m;best=o;}}
-    if(!best.isEmpty()){auto u=tracking(QUrl(best.value("link").toString()));variants(u,true);auto uuid=best.value("uuid").toString();if(!uuid.isEmpty()&&yahoo(u)){enqueue(caasUrl(uuid,"finance.yahoo.com"),"caas",u,{},true);enqueue(caasUrl(uuid,"ca.finance.yahoo.com"),"caas",u,{},true);}}else failures<<"Yahoo 標題回查無高度吻合";
    }else if(a.kind=="caas"){
     auto d=QJsonDocument::fromJson(data);auto body=d.isArray()?caasBody(d.array(),headline):caasBody(d.object(),headline);if(!body.isEmpty()){acceptBody(body,a.article,"Yahoo CAAS");return;}failures<<"CAAS 正文待核";
-   }else if(a.kind=="reader"){
-    auto body=readerBody(html,headline);if(!body.isEmpty()){acceptBody(body,a.article,"公開文字頁");return;}failures<<"文字頁正文不足";
    }else{
     if(google(finalUrl)){auto id=googleId(finalUrl);auto old=decodeOld(id);if(https(old))variants(old,true);else if(!id.isEmpty())enqueue(QUrl("https://news.google.com/articles/"+id),"google",finalUrl,{},true);}
     else if(!accessBlocked(html)&&titleMatches(headline,html)){auto body=extract(data);if(!body.isEmpty()){acceptBody(body,finalUrl,"來源正文");return;}}
@@ -191,5 +168,5 @@ bool ArticleReader::selfTest(){
  auto html=QString("<script type=\"application/ld+json\">")+QString::fromUtf8(QJsonDocument(QJsonObject{{"articleBody",p}}).toJson(QJsonDocument::Compact))+"</script>";
  auto a=extract(html.toUtf8());if(a.size()!=1||extract("<article><p>Headline only</p></article>").size()!=0){qWarning()<<"Article parser fixture failed"<<a.size();return false;}
  QVariantList pairs,words;QString s,t;QJsonObject good{{"segment_translations",QJsonArray{QJsonObject{{"segment_index",0},{"zh","測試翻譯"}}}}};if(!result(good,a,pairs,words,s,t)||result(QJsonObject(),a,pairs,words,s,t)){qWarning()<<"AI schema fixture failed";return false;}
- auto testUrl=QUrl("https://finance.yahoo.com/news/fixture.html");auto bytes=testUrl.toString().toUtf8();QByteArray wire=QByteArray::fromHex("081322");wire.append(char(bytes.size()));wire+=bytes;if(decodeOld(QString::fromLatin1(wire.toBase64(QByteArray::Base64UrlEncoding)))!=testUrl||matchTitle("Market earnings report - Yahoo Finance","Market earnings report")<.99||!readerBody("Title: Other story\n\nUnrelated headline\n"+p,"Market earnings report").isEmpty()){qWarning()<<"Public article resolver fixture failed";return false;}qInfo()<<"PASS article extraction, resolver and AI segment validation";return true;
+ auto testUrl=QUrl("https://finance.yahoo.com/news/fixture.html");auto bytes=testUrl.toString().toUtf8();QByteArray wire=QByteArray::fromHex("081322");wire.append(char(bytes.size()));wire+=bytes;if(decodeOld(QString::fromLatin1(wire.toBase64(QByteArray::Base64UrlEncoding)))!=testUrl||matchTitle("Market earnings report - Yahoo Finance","Market earnings report")<.99){qWarning()<<"Public article resolver fixture failed";return false;}qInfo()<<"PASS article extraction, resolver and AI segment validation";return true;
 }
