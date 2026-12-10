@@ -9,8 +9,8 @@ import android.text.Spanned;
 import org.json.*;
 import java.util.Locale;
 public class MarketWidget extends AppWidgetProvider {
- static final String[] SYMBOLS={"^IXIC","^SOX","TSM","NVDA","TAIFEX_NIGHT","DX-Y.NYB"};
- static final String[] LABELS={"那指","費半","台積ADR","輝達","夜盤","美元"};
+ static final String[] SYMBOLS={"^SOX","^IXIC","^DJI","^GSPC"};
+ static final String[] LABELS={"費半","那指","道瓊","S&P"};
  static JSONObject quote(JSONArray a,String symbol){if(a!=null)for(int i=0;i<a.length();i++){JSONObject q=a.optJSONObject(i);if(q!=null&&symbol.equals(q.optString("symbol")))return q;}return null;}
  public void onUpdate(Context c,AppWidgetManager m,int[] ids){for(int id:ids)render(c,m,id);}
  public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,Bundle options){render(c,m,id);}
@@ -22,8 +22,8 @@ public class MarketWidget extends AppWidgetProvider {
   v.setOnClickPendingIntent(R.id.market_header,WidgetCache.open(c,"market",101));
   v.setOnClickPendingIntent(R.id.market_refresh,WidgetCache.open(c,"refresh",104));
   SpannableStringBuilder line=new SpannableStringBuilder();
-  for(int j=0;j<6;j++){
-   if(j>0)line.append(j==3?"\n":"  ");
+  for(int j=0;j<SYMBOLS.length;j++){
+   if(j>0)line.append(j==2?"\n":"  ");
    JSONObject a=quote(q,SYMBOLS[j]);boolean ready=a!=null&&a.optBoolean("ready")&&Double.isFinite(a.optDouble("pct"));double pct=ready?a.optDouble("pct"):0;
    line.append(LABELS[j]).append(" ");int start=line.length();
    line.append(ready?String.format(Locale.US,"%+.2f%%",pct):"--");

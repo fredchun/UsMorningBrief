@@ -11,7 +11,7 @@
 #include <QCoreApplication>
 #endif
 namespace {
-const QStringList syms={"^IXIC","^SOX","TSM","NVDA","TAIFEX_NIGHT","DX-Y.NYB"};
+const QStringList syms={"^SOX","^IXIC","^DJI","^GSPC"};
 bool webUrl(const QString&s){QUrl u(s);return u.isValid()&&u.scheme()=="https"&&!u.host().isEmpty();}
 qint64 timestamp(QVariant v){if(v.metaType().id()==QMetaType::QString){auto t=QDateTime::fromString(v.toString(),Qt::ISODate);return t.isValid()&&t.timeSpec()!=Qt::LocalTime?t.toSecsSinceEpoch():0;}bool ok=false;auto n=v.toLongLong(&ok);return ok&&n>0&&n<4102444800LL?n:0;}
 
@@ -44,7 +44,7 @@ Brief::Brief(Market*m,QObject*p):QObject(p),market(m){
   if(!wasBusy)return;wasBusy=false;if(!market->loaded())return;
   QVariantList rows;QString quoteDate;auto quotes=market->roundQuotes();
   for(const auto&s:syms){auto q=quotes.value(s).toMap();bool ok=false;double pct=q.value("pct").toDouble(&ok);
-   bool ready=ok&&std::isfinite(pct)&&s!="TAIFEX_NIGHT"&&s!="DX-Y.NYB"&&market->usQuoteReady(q)&&!q.value("close_unconfirmed").toBool();
+   bool ready=ok&&std::isfinite(pct)&&market->usQuoteReady(q)&&!q.value("close_unconfirmed").toBool();
    QVariantMap row{{"ready",ready},{"symbol",s}};if(ready){row["pct"]=pct;row["date"]=q.value("date");quoteDate=q.value("date").toString();}rows<<row;
   }
   cachedMarket={{"market",rows},{"updated",QDateTime::currentDateTime().toString("MM/dd HH:mm")},{"updatedEpoch",QDateTime::currentMSecsSinceEpoch()},{"quoteDate",quoteDate}};
