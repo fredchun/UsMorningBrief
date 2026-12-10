@@ -74,7 +74,7 @@ ApplicationWindow {
     }
 
     Shortcut {sequence:"Esc";onActivated:win.showNormal()}
-    Connections { target: brief; function onRouteChanged(){ let r=brief.route; if(r.indexOf("article:")===0){try{let a=JSON.parse(r.slice(8));vocabDialog.close();newsDialog.open();articleReader.open(a);newsDialog.reading=true;newsDialog.settingsOpen=false;readScroll.contentItem.contentY=0}catch(e){newsDialog.open()}} else if(r==="news"||r==="article")newsDialog.open(); else if(r==="vocab")vocabDialog.open(); else if(r==="market"||r==="refresh"){newsDialog.close();vocabDialog.close();if(r==="refresh"){if(!market.busy)market.refresh();if(!brief.newsBusy)brief.refreshNews()}} if(r)brief.clearRoute() } }
+    Connections { target: brief; function onRouteChanged(){ let r=brief.route; if(r.indexOf("article:")===0){try{let a=JSON.parse(r.slice(8));vocabDialog.close();newsDialog.open();articleReader.open(a);newsDialog.reading=true;newsDialog.settingsOpen=false;readScroll.contentItem.contentY=0}catch(e){newsDialog.open()}} else if(r==="news"||r==="article")newsDialog.open(); else if(r==="vocab")vocabDialog.open(); else if(r==="market"||r==="refresh"){newsDialog.close();vocabDialog.close();} if(r)brief.clearRoute() } }
     ColumnLayout {
         anchors.fill:parent;anchors.margins:5;anchors.topMargin:Qt.platform.os==="android"&&win.visibility!==Window.FullScreen?30:5;spacing:3
         RowLayout {Layout.fillWidth:true; spacing:3

@@ -26,13 +26,17 @@ public class MarketWidget extends AppWidgetProvider {
    if(j>0)line.append(j==2?"\n":"  ");
    JSONObject a=quote(q,SYMBOLS[j]);boolean ready=a!=null&&a.optBoolean("ready")&&Double.isFinite(a.optDouble("pct"));double pct=ready?a.optDouble("pct"):0;
    line.append(LABELS[j]).append(" ");int start=line.length();
-   line.append(ready?String.format(Locale.US,"%+.2f%%",pct):"--");
+   line.append(ready?String.format(Locale.US,"%+.2f%%",pct)+(a.optBoolean("reference")?"*":""):"--");
    line.setSpan(new ForegroundColorSpan(ready?(pct>0?0xffff7777:pct<0?0xff79c58a:0xffebc58a):0xffa79985),start,line.length(),Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
   }
   v.setTextViewText(R.id.market_compact,line);v.setOnClickPendingIntent(R.id.market_compact,WidgetCache.open(c,"market",101));
   String updated=root.optString("updated",""),stamp=root.optString("quoteDate","");long when=root.optLong("updatedEpoch",0);
   boolean old=when>0&&System.currentTimeMillis()-when>24L*60*60*1000;
-  v.setTextViewText(R.id.market_time,updated.isEmpty()?"尚未更新｜點更新":(old?"舊快取 ":"快取 ")+updated+(stamp.isEmpty()?"":"｜美股 "+stamp));
+  int count=0;boolean ref=false;for(String s:SYMBOLS){JSONObject a=quote(q,s);if(a!=null&&a.optBoolean("ready")){count++;ref|=a.optBoolean("reference");}}
+  boolean running=root.optBoolean("refreshing")&&(!old);
+  String status=(running?"更新中 ":count==0?"待核／未取得 ":"") + count+"/4"+(stamp.isEmpty()?"":"｜"+stamp)+(updated.isEmpty()?"":" "+updated)+(ref?" *參考":"");
+  v.setTextViewText(R.id.market_time,status);
+  v.setTextViewText(R.id.market_refresh,running?"更新中":"更新");
   v.setOnClickPendingIntent(R.id.market_time,WidgetCache.open(c,"market",101));
   WidgetListService.attach(c,v,R.id.news_list,R.id.news_empty,id,"news");
   m.updateAppWidget(id,v);m.notifyAppWidgetViewDataChanged(id,R.id.news_list);

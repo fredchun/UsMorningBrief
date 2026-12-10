@@ -40,15 +40,23 @@ Brief::Brief(Market*m,QObject*p):QObject(p),market(m){
  connect(&feed,&NewsFeed::progress,this,[this](QString s){message=s;emit changed();});
  connect(&feed,&NewsFeed::completed,this,[this](QVariantList items,QString report){fetching=false;if(!items.isEmpty())headlines=items;else report+="｜保留既有新聞";message=report;rankNews();publish();emit changed();});
  connect(market,&Market::changed,this,[this]{
-  if(market->busy()){wasBusy=true;return;}
-  if(!wasBusy)return;wasBusy=false;if(!market->loaded())return;
-  QVariantList rows;QString quoteDate;auto quotes=market->roundQuotes();
+  if(market->busy())wasBusy=true;else if(!wasBusy)return;
+  if(!market->busy()&&!market->loaded()){wasBusy=false;return;}
+  const bool running=market->busy();const QString target=market->usQuoteTarget();
+  QVariantList rows;auto quotes=market->roundQuotes();int readyCount=0;
   for(const auto&s:syms){auto q=quotes.value(s).toMap();bool ok=false;double pct=q.value("pct").toDouble(&ok);
-   bool ready=ok&&std::isfinite(pct)&&market->usQuoteReady(q)&&!q.value("close_unconfirmed").toBool();
-   QVariantMap row{{"ready",ready},{"symbol",s}};if(ready){row["pct"]=pct;row["date"]=q.value("date");quoteDate=q.value("date").toString();}rows<<row;
+   bool ready=ok&&std::isfinite(pct)&&market->usQuoteReady(q)&&(!q.value("close_unconfirmed").toBool()||q.value("consistent").toBool());
+   QVariantMap row{{"ready",ready},{"symbol",s}};if(ready){row["pct"]=pct;row["date"]=q.value("date");row["reference"]=q.value("close_unconfirmed").toBool()||!q.value("daily_close").toBool();++readyCount;}rows<<row;
   }
-  cachedMarket={{"market",rows},{"updated",QDateTime::currentDateTime().toString("MM/dd HH:mm")},{"updatedEpoch",QDateTime::currentMSecsSinceEpoch()},{"quoteDate",quoteDate}};
-  rankNews();publish();emit changed();
+  const bool valuesChanged=cachedMarket.value("market").toList()!=rows;
+  const bool stateChanged=cachedMarket.value("refreshing").toBool()!=running||cachedMarket.value("quoteDate").toString()!=target;
+  if(valuesChanged||stateChanged){
+   cachedMarket["market"]=rows;cachedMarket["quoteDate"]=target;cachedMarket["refreshing"]=running;cachedMarket["readyCount"]=readyCount;
+   if(valuesChanged&&readyCount>0){cachedMarket["updated"]=QDateTime::currentDateTime().toString("MM/dd HH:mm");cachedMarket["updatedEpoch"]=QDateTime::currentMSecsSinceEpoch();}
+   else if(readyCount==0){cachedMarket.remove("updated");cachedMarket.remove("updatedEpoch");}
+   publish();
+  }
+  if(!running){wasBusy=false;rankNews();publish();emit changed();}
  });
  routeTimer.setInterval(1000);connect(&routeTimer,&QTimer::timeout,this,&Brief::pollRoute);routeTimer.start();
  QTimer::singleShot(0,this,[this]{publish();});
@@ -107,6 +115,6 @@ void Brief::speak(QString word){
 void Brief::pollRoute(){
 #ifdef Q_OS_ANDROID
  if(QGuiApplication::applicationState()!=Qt::ApplicationActive)return;
- auto c=QNativeInterface::QAndroidApplication::context();auto s=QJniObject::callStaticObjectMethod("org/fred/morningbrief/BriefActivity","takeRoute","(Landroid/content/Context;)Ljava/lang/String;",c.object<jobject>()).toString();if(!s.isEmpty()){pendingRoute=s;emit routeChanged();}
+ auto c=QNativeInterface::QAndroidApplication::context();auto s=QJniObject::callStaticObjectMethod("org/fred/morningbrief/BriefActivity","takeRoute","(Landroid/content/Context;)Ljava/lang/String;",c.object<jobject>()).toString();if(s=="refresh"){if(!market->busy())market->refresh();if(!fetching)refreshNews();}if(!s.isEmpty()){pendingRoute=s;emit routeChanged();}
 #endif
 }

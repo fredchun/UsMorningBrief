@@ -144,8 +144,8 @@ void Market::investingIndicesNext(QStringList todo,QString target){
     auto s=todo.takeFirst();
     enqueue("https://www.investing.com/indices/"+investingIndexPaths.value(s)+"-historical-data",[this,s,todo,target](QByteArray b,QString e,int){
         auto q=e.isEmpty()?investingIndexClose(s,decode(b),target):QVariantMap{};
-        if(q.isEmpty()){note("Investing指數來源停止",s+" 日期／數值不符 "+target);return;}
-        merge(s,q);investingIndicesNext(todo,target);
+        if(q.isEmpty())note("Investing指數",s+" 日期／數值不符 "+target);else merge(s,q);
+        investingIndicesNext(todo,target);
     });
 }
 QVariantMap Market::nasdaqOverview(QString s,QString html,QString target)const{
@@ -173,13 +173,13 @@ void Market::nasdaqIndicesNext(QStringList todo,QString target){
     auto s=todo.takeFirst();auto code=s=="^SOX"?"SOX":"COMP";
     enqueue("https://indexes.nasdaq.com/Index/Overview/"+QString(code),[this,s,todo,target](QByteArray b,QString e,int){
         auto q=e.isEmpty()?nasdaqOverview(s,decode(b),target):QVariantMap{};
-        if(q.isEmpty()){note("Nasdaq指數驗證停止",s+" 日期或報價缺漏");return;}
+        if(q.isEmpty()){note("Nasdaq指數驗證",s+" 日期或報價缺漏");nasdaqIndicesNext(todo,target);return;}
         if(current.contains(s)){
             auto a=current.value(s).toMap();
             bool same=std::abs(num(a.value("price"))-num(q.value("price")))<=.05000001&&std::abs(num(a.value("previous"))-num(q.value("previous")))<=.05000001;
             auditResults[s]=same?"價格近似；收盤時點待核":"價格差異待核";
         }
-        if(!q.value("consistent").toBool()){note("Nasdaq指數驗證停止",s+" 原站漲跌欄位矛盾");auditResults[s]=auditResults.value(s,"未交叉驗證").toString()+"｜原站漲跌不一致";return;}
+        if(!q.value("consistent").toBool()){note("Nasdaq指數驗證停止",s+" 原站漲跌欄位矛盾");auditResults[s]=auditResults.value(s,"未交叉驗證").toString()+"｜原站漲跌不一致";nasdaqIndicesNext(todo,target);return;}
         if(!current.contains(s))merge(s,q);
         nasdaqIndicesNext(todo,target);
     });
@@ -762,7 +762,7 @@ void Market::retryStaleIndices(){
         else note("DLELY","GDR 無符合日期報價");
     });
 }
-void Market::refresh(){if(active)return;auditResults.clear();active=true;done=false;stage=0;usBlocked=false;cboeAttempts=0;notes.clear();current.clear();for(auto s:kinds.keys())if(kinds.value(s)=="close")saved.remove(s);message="更新中｜先查美股時效";emit changed();twse();startStockQBrowser();if(!usTrading(now().toTimeZone(ny()))){investingIndicesNext({"^SOX","^IXIC","^GSPC","^DJI"},usQuoteTarget());stockAnalysisPrimaryStocks();}else note("美股盤中","尚無手機驗證通過的盤中來源；不顯示昨收");pump();}
+void Market::refresh(){if(active)return;auditResults.clear();active=true;done=false;stage=0;usBlocked=false;cboeAttempts=0;notes.clear();current.clear();for(auto s:kinds.keys())if(kinds.value(s)=="close")saved.remove(s);message="更新中｜先查美股時效";emit changed();twse();startStockQBrowser();yahooPrimary(false);if(!usTrading(now().toTimeZone(ny()))){investingIndicesNext({"^SOX","^IXIC","^GSPC","^DJI"},usQuoteTarget());stockAnalysisPrimaryStocks();}else note("美股盤中","Yahoo盤中報價待驗證；不顯示昨收");pump();}
 void Market::advance(){++stage;if(stage==1){nasdaqIndicesNext({"^SOX","^IXIC"},usQuoteTarget());}else if(stage==2){fred(missing());frank();if(!current.contains("^TWII"))twse();special();}else if(stage==3)cboeNext();else if(stage==4)anueFallback();else if(stage==5)commodityFallback();else if(stage==6)lastChance();else if(stage==7)refreshStaleUS();else if(stage==8)retryStaleIndices();else if(stage==9){indexBackup();usStocks();}else {finish();return;}pump();}
 void Market::finish(){int ok=current.size();for(auto s:missing()){QVariantMap q{{"symbol",s},{"error","來源無有效行情"}};current[s]=q;if(!saved.contains(s))saved[s]=q;}active=false;done=true;message=now().toTimeZone(tw()).toString("MM/dd HH:mm")+QString("｜%1/%2｜缺 %3").arg(ok).arg(kinds.size()).arg(kinds.size()-ok);int stale=0;for(auto s:kinds.keys()){auto q=current.value(s).toMap();if(kinds.value(s)=="close"&&(!usQuoteReady(q)||q.value("close_unconfirmed").toBool()||(!usTrading(now().toTimeZone(ny()))&&!q.value("daily_close").toBool())))++stale;}int asiaPending=0;for(auto s:kinds.keys()){auto expected=asiaQuoteTarget(s);auto q=current.value(s).toMap();if(!expected.isEmpty()&&(q.contains("error")||q.value("date").toString()<expected))++asiaPending;}message+=QString("｜美股待核 %1｜亞股待核 %2").arg(stale).arg(asiaPending);QMap<QString,int> count;for(auto v:current){auto q=v.toMap();if(!q.contains("error"))++count[q.value("source").toString()];}QStringList summary;for(auto i=count.begin();i!=count.end();++i)summary<<i.key()+QString::number(i.value());QStringList absent;for(auto s:current.keys())if(current.value(s).toMap().contains("error"))absent<<s;notes.prepend(message+"\n"+summary.join("｜")+"\n缺漏代號："+absent.join("、"));emit changed();}
 QVariantMap Market::core()const{
