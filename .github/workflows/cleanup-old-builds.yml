@@ -34,6 +34,11 @@ jobs:
             echo "DELETE obsolete APK artifact $id"
             gh api --method DELETE "repos/$repo/actions/artifacts/$id"
           done
+          # Private-signing packages are temporary; retain the newest two as rollback inputs.
+          jq --slurpfile runs "$tmp/runs.json" -r '[.[] | select(.name|test("^R[0-9]+\\.[0-9]+\\.[0-9]+-private-signing-input-NOT-FOR-INSTALLATION$"))][2:][] | select(.workflow_run.id as $run | any($runs[0][]; .id==$run)) | .id' "$tmp/artifacts.json" | while read -r id; do
+            echo "DELETE obsolete private-signing input $id"
+            gh api --method DELETE "repos/$repo/actions/artifacts/$id"
+          done
           # Keep recent diagnostic failures, and never remove runs still holding any artifact.
           gh api --paginate "repos/$repo/actions/artifacts?per_page=100" | jq -s '[.[].artifacts[] | select(.expired|not) | .workflow_run.id] | unique' > "$tmp/protected.json"
           jq --slurpfile protected "$tmp/protected.json" -r '[.[] | select(.conclusion=="failure" or .conclusion=="cancelled")][2:][] | select(.id as $id | ($protected[0]|index($id)|not)) | .id' "$tmp/runs.json" | while read -r id; do
