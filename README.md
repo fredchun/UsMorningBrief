@@ -68,3 +68,6 @@ Collections include pending journal articles, count and newest-first order, with
 
 ## R1.5.9 — initialize shared folder
 Create Documents/DaFuGui on startup, manual reload, and return from Android storage permission settings; no database is created or overwritten. Show creation failures explicitly and load existing SQLite if available after permission is granted. Test verifies directory creation without creating a database. Same fixed certificate, collection and widgets unchanged.
+
+## R1.6.0 — actual shared SQLite initialization
+When the authorized target directory contains no database, check known prior Android locations (both spelling variants and Documents), migrate a verified SQLite snapshot if found, otherwise initialize a compatible schema in a temporary file and publish by non-overwriting rename. Old database is never deleted; failure to migrate blocks empty initialization. Normal refresh commits pending articles and vocabulary only after verified database open; pending journal is retained on errors. No AI requests. Existing database, fixed signing, collection and widget behavior unchanged. Device acceptance pending.

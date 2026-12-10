@@ -145,11 +145,46 @@ bool MemoryDb::ensureFolder(const QString& databasePath){
  const QString folder=QFileInfo(databasePath).absolutePath();
  return QDir().mkpath(folder)&&QFileInfo(folder).isDir();
 }
+bool MemoryDb::initializeDatabase(const QString& destination){
+ if(QFile::exists(destination)||!ensureFolder(destination))return false;
+ QTemporaryDir temp(QFileInfo(destination).absolutePath()+"/.morning-init-XXXXXX");
+ if(!temp.isValid())return false;
+ const QString snapshot=temp.filePath("memory.sqlite");bool ok=false;
+ {
+  auto fresh=QSqlDatabase::addDatabase("QSQLITE","morning_initialize");
+  fresh.setDatabaseName(snapshot);
+  ok=fresh.open()&&exec(fresh,"CREATE TABLE articles(id INTEGER PRIMARY KEY,title TEXT,url TEXT,en TEXT,zh TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,source TEXT)")
+    &&exec(fresh,"CREATE TABLE vocab(id INTEGER PRIMARY KEY,word TEXT COLLATE NOCASE UNIQUE,kk TEXT,pos TEXT,zh TEXT,example TEXT,source_title TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+    &&exec(fresh,"CREATE TABLE article_vocab(article_title TEXT,word TEXT COLLATE NOCASE,kk TEXT,pos TEXT,zh TEXT,example TEXT,PRIMARY KEY(article_title,word))")
+    &&compatible(fresh)&&schema(fresh);
+  if(ok){QSqlQuery q(fresh);ok=q.exec("PRAGMA quick_check(1)")&&q.next()&&q.value(0).toString()=="ok";}
+  fresh.close();
+ }
+ QSqlDatabase::removeDatabase("morning_initialize");
+ // Same-filesystem rename refuses an existing destination. Pending journal is not
+ // touched until normal open, integrity verification, and successful SQL commit.
+ return ok&&!QFile::exists(destination)&&QFile::rename(snapshot,destination);
+}
 bool MemoryDb::openExisting(){
  if(db.isOpen())db.close();valid=false;
  if(!permission())return fail("SQLite 尚無儲存權限｜請按儲存權限");
  if(!ensureFolder(path))return fail("無法建立資料夾："+QFileInfo(path).absolutePath());
- if(!QFileInfo(path).isFile())return fail("資料夾已建立｜請將 SQLite 放入 "+QFileInfo(path).absolutePath());
+ if(!QFileInfo(path).isFile()){
+  if(QFile::exists(path))return fail("SQLite 路徑已被其他檔案或目錄占用，未修改");
+#ifdef Q_OS_ANDROID
+  const QDir docs(QFileInfo(path).absolutePath()+"/..");
+  const QDir storage(docs.absolutePath()+"/..");
+  const QString name=QFileInfo(path).fileName();
+  const QStringList legacy={storage.filePath("DaFuGui/Data/"+name),storage.filePath("DarFuGui/Data/"+name),docs.filePath("DarFuGui/Data/"+name),docs.filePath("DaFuGui/Data/"+name),docs.filePath(name),storage.filePath("DaFuGui/"+name),storage.filePath("DarFuGui/"+name)};
+  for(const auto&old:legacy)if(QFileInfo(old).isFile()){
+   // Same prior user database, relocate by consistent SQLite snapshot, never
+   // overwrite or delete the original. If verification fails, do not start empty.
+   if(!migrateDatabase(old,path))return fail("找到舊 SQLite，但移轉失敗；原檔保留："+QDir::cleanPath(old));
+   break;
+  }
+#endif
+  if(!QFile::exists(path)&&!initializeDatabase(path))return fail("SQLite 建立失敗："+path);
+ }
  {QFile file(path);if(!file.open(QIODevice::ReadOnly)||file.read(16)!=QByteArray("SQLite format 3\0",16))return fail("同名檔案不是 SQLite，未修改");}
  db.setDatabaseName(path);if(!db.open())return fail("資料庫無法開啟；請檢查權限");
  bool ok=compatible(db);

@@ -43,6 +43,7 @@ private:
  bool enqueueArticle(QVariantMap article,QVariantList words);
  bool openExisting();
  static bool ensureFolder(const QString& databasePath);
+ bool initializeDatabase(const QString& destination);
  bool schema(QSqlDatabase&);
  bool fail(QString);
  void updateLists();
