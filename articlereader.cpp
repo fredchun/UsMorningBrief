@@ -333,21 +333,21 @@ void ArticleReader::syncAiSettings(){
   // setting over a legacy private Android Keystore value.
   if(!secretPending&&!key.isEmpty()){
    secret=key;auto model=stored.value("model").toString();if(!model.isEmpty())modelName=model;
-   secretSaved=true;secretStatus="Key 已保存於共用原庫｜自動讀取";emit changed();return;
+   secretSaved=true;secretStatus="Key 已保存於 SQLite｜自動讀取";emit changed();return;
   }
   if(!secret.isEmpty())secretPending=true;
  }
  if(!secretPending)return;
  const bool sqlSaved=memory->saveAiSettings(secret,modelName);
  if(sqlSaved){
-  secretSaved=true;secretPending=false;secretStatus="Key 已保存於共用原庫｜自動讀取";
+  secretSaved=true;secretPending=false;secretStatus="Key 已保存於 SQLite｜自動讀取";
 #ifdef Q_OS_ANDROID
   auto c=QNativeInterface::QAndroidApplication::context();
   const auto k=QJniObject::fromString(secret),m=QJniObject::fromString(modelName);
   if(QJniObject::callStaticMethod<jboolean>("org/fred/morningbrief/SecureSettings","save","(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Z",c.object<jobject>(),k.object<jstring>(),m.object<jstring>()))
    QJniObject::callStaticMethod<void>("org/fred/morningbrief/SecureSettings","synced","(Landroid/content/Context;)V",c.object<jobject>());
 #endif
- }else secretStatus=secretSaved?"Key 已保存於本機｜共用原庫待同步":"Key 存檔失敗｜本次可用，請重試";
+ }else secretStatus=secretSaved?"Key 已保存於本機｜SQLite 待同步":"Key 存檔失敗｜本次可用，請重試";
  emit changed();
 }
 bool ArticleReader::configure(QString key,QString model){

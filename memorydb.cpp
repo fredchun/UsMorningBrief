@@ -27,7 +27,6 @@ QJniObject context(){return QNativeInterface::QAndroidApplication::context();}
 MemoryDb::MemoryDb(Brief*b,QObject*p):QObject(p),brief(b){
 #ifdef Q_OS_ANDROID
  auto c=context();path=QJniObject::callStaticObjectMethod(storageClass,"path","(Landroid/content/Context;)Ljava/lang/String;",c.object<jobject>()).toString();
- legacyPath=QJniObject::callStaticObjectMethod(storageClass,"legacyPath","(Landroid/content/Context;)Ljava/lang/String;",c.object<jobject>()).toString();
 #else
  path=QDir::homePath()+"/DaFuGui/Data/finance_english_memory.sqlite";
 #endif
@@ -36,20 +35,18 @@ MemoryDb::MemoryDb(Brief*b,QObject*p):QObject(p),brief(b){
  if(!pendingAutosaves.isEmpty())autoMsg=QString("待自動補存 %1 篇").arg(pendingAutosaves.size());
  db=QSqlDatabase::addDatabase("QSQLITE","morning_shared");
  db.setConnectOptions("QSQLITE_BUSY_TIMEOUT=3000");
- poll.setInterval(800);connect(&poll,&QTimer::timeout,this,[this]{
+ // Open the existing fixed path at startup; manually reload after placing a file.
 #ifdef Q_OS_ANDROID
-  if(QGuiApplication::applicationState()!=Qt::ApplicationActive)return;
-  auto c=context();auto s=QJniObject::callStaticObjectMethod(storageClass,"takeImport","(Landroid/content/Context;)Ljava/lang/String;",c.object<jobject>()).toString();
-  if(s=="ok"){
-   QString tmp=path+".incoming";bool safe=false;
-   {auto check=QSqlDatabase::addDatabase("QSQLITE","morning_import_check");check.setDatabaseName(tmp);check.setConnectOptions("QSQLITE_OPEN_READONLY");safe=check.open()&&compatible(check);if(safe){QSqlQuery q(check);safe=q.exec("PRAGMA quick_check(1)")&&q.next()&&q.value(0).toString()=="ok";}check.close();}
-   QSqlDatabase::removeDatabase("morning_import_check");
-   if(safe&&!QFile::exists(path)&&QFile::rename(tmp,path)){refresh();return;}
-   QFile::remove(tmp);fail("匯入失敗：格式不相容、資料庫已存在或無法寫入；原庫不動");return;
-  }else if(!s.isEmpty()){fail(s);return;}
+ connect(qGuiApp,&QGuiApplication::applicationStateChanged,this,[this](Qt::ApplicationState state){
+  if(state!=Qt::ApplicationActive)return;
+  auto c=context();
+  const QString error=QJniObject::callStaticObjectMethod(storageClass,"takeStatus","(Landroid/content/Context;)Ljava/lang/String;",c.object<jobject>()).toString();
+  if(!error.isEmpty()){fail(error);return;}
+  if(!permission()&&valid){db.close();valid=false;saved.clear();brief->setDbWords({});}
+  if(!valid)msg=permission()?QString("請載入 SQLite：%1").arg(path):"SQLite 尚無儲存權限";
+  emit changed();
+ });
 #endif
-  if(!valid&&permission()&&(!storageChecked||QFile::exists(path)))refresh();
- });poll.start();
  refresh();
 }
 MemoryDb::~MemoryDb(){db.close();db=QSqlDatabase();QSqlDatabase::removeDatabase("morning_shared");}
@@ -65,33 +62,9 @@ void MemoryDb::grant(){
  auto c=context();QJniObject::callStaticMethod<void>(storageClass,"grant","(Landroid/content/Context;)V",c.object<jobject>());
 #endif
 }
-void MemoryDb::createNew(){
- if(!permission()){grant();return;}
- if(QFile::exists(path)||QFileInfo(legacyPath).isFile()){refresh();return;}
- if(path.isEmpty()||!QDir().mkpath(QFileInfo(path).absolutePath())){fail("無法建立 Documents/DaFuGui");return;}
- QTemporaryDir temp(QFileInfo(path).absolutePath()+"/.morning-new-XXXXXX");
- if(!temp.isValid()){fail("無法建立暫存資料庫");return;}
- const QString snapshot=temp.filePath("new.sqlite");bool ok=false;
- {
-  auto fresh=QSqlDatabase::addDatabase("QSQLITE","morning_new_db");
-  fresh.setDatabaseName(snapshot);
-  ok=fresh.open()&&exec(fresh,"CREATE TABLE articles(id INTEGER PRIMARY KEY,title TEXT,url TEXT,en TEXT,zh TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,source TEXT)")
-    &&exec(fresh,"CREATE TABLE vocab(id INTEGER PRIMARY KEY,word TEXT COLLATE NOCASE UNIQUE,kk TEXT,pos TEXT,zh TEXT,example TEXT,source_title TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
-    &&exec(fresh,"CREATE TABLE article_vocab(article_title TEXT,word TEXT COLLATE NOCASE,kk TEXT,pos TEXT,zh TEXT,example TEXT,PRIMARY KEY(article_title,word))")
-    &&schema(fresh)&&compatible(fresh);
-  fresh.close();
- }
- QSqlDatabase::removeDatabase("morning_new_db");
- if(!ok||QFile::exists(path)||QFileInfo(legacyPath).isFile()||!QFile::rename(snapshot,path)){fail("建立失敗；未覆寫任何原庫");return;}
+void MemoryDb::reload(){
+ if(db.isOpen())db.close();valid=false;saved.clear();brief->setDbWords({});
  refresh();
-}
-void MemoryDb::importFile(){
- if(!permission()){grant();return;}if(QFile::exists(path)){refresh();return;}
-#ifdef Q_OS_ANDROID
- auto c=context();QJniObject::callStaticMethod<void>(storageClass,"pick","(Landroid/content/Context;)V",c.object<jobject>());
-#else
- fail("請將原資料庫放入 "+path);
-#endif
 }
 bool MemoryDb::fail(QString s){msg=s;emit changed();return false;}
 bool MemoryDb::compatible(QSqlDatabase&d){
@@ -141,13 +114,8 @@ QVariantMap MemoryDb::aiSettings()const{return valid&&permission()?readAi(db):QV
 bool MemoryDb::saveAiSettings(const QString& key,const QString& model){return valid&&permission()&&writeAi(db,key,model);}
 bool MemoryDb::openExisting(){
  if(db.isOpen())db.close();valid=false;
- if(!permission())return fail("請授權共用資料夾存取（Documents/DaFuGui）");
- storageChecked=true;
-#ifdef Q_OS_ANDROID
- if(path.isEmpty()||!QDir().mkpath(QFileInfo(path).absolutePath()))return fail("無法建立 Documents/DaFuGui；請檢查權限");
- if(!QFile::exists(path)&&QFileInfo(legacyPath).isFile()&&!migrateDatabase(legacyPath,path))return fail("舊資料庫遷移失敗；原庫保留，可重新整理或匯入備份");
-#endif
- if(path.isEmpty()||!QFileInfo(path).isFile())return fail("已授權，但未找到原庫｜可匯入舊庫或建立新庫");
+ if(!permission())return fail("SQLite 尚無儲存權限｜請按儲存權限");
+ if(path.isEmpty()||!QFileInfo(path).isFile())return fail("未找到 SQLite：/Documents/DaFuGui/finance_english_memory.sqlite");
  {QFile file(path);if(!file.open(QIODevice::ReadOnly)||file.read(16)!=QByteArray("SQLite format 3\0",16))return fail("同名檔案不是 SQLite，未修改");}
  db.setDatabaseName(path);if(!db.open())return fail("資料庫無法開啟；請檢查權限");
  bool ok=compatible(db);
@@ -168,8 +136,8 @@ void MemoryDb::autoSave(QVariantMap article,QVariantList words){
  QVariantMap entry{{"article",article},{"words",words}};
  if(!pendingAutosaves.contains(entry))pendingAutosaves<<entry;
  bool journalOk=persistPending();
- if(!valid&&!openExisting()){
-  autoMsg=journalOk?"單字待存｜授權及原庫就緒後自動補存":"單字尚未儲存｜暫留本次執行，請先授權原庫";
+ if(!valid){
+  autoMsg=journalOk?"單字待存｜載入 SQLite 後自動補存":"單字未存檔｜請勿關閉，先載入 SQLite";
   emit changed();return;
  }
  flushAutosaves();updateLists();
@@ -197,7 +165,7 @@ void MemoryDb::updateLists(){
  while(q.next())words<<QVariantMap{{"word",q.value(0)},{"kk",q.value(1)},{"pos",q.value(2)},{"zh",q.value(3)},{"example_en",q.value(4)},{"example_zh",q.value(5)},{"source_title",q.value(6)}};
  if(!q.exec("SELECT id,title,source,created_at FROM articles ORDER BY created_at DESC,id DESC")){fail("文章讀取失敗");return;}
  while(q.next())a<<QVariantMap{{"id",q.value(0)},{"title",q.value(1)},{"source",q.value(2)},{"created_at",q.value(3)}};
- saved=a;brief->setDbWords(words);msg=QString("共用原庫｜%1 單字・%2 文章").arg(words.size()).arg(saved.size());emit changed();
+ saved=a;brief->setDbWords(words);msg=QString("SQLite 已載入｜%1 單字・%2 文章").arg(words.size()).arg(saved.size());emit changed();
 }
 bool MemoryDb::store(QSqlDatabase&d,QVariantMap a,QVariantList words){
  QString title=a.value("title").toString().trimmed(),url=a.value("url").toString(),source=a.value("source").toString(),model=a.value("model").toString();
@@ -228,7 +196,7 @@ bool MemoryDb::store(QSqlDatabase&d,QVariantMap a,QVariantList words){
  }
  if(!d.commit())return abort();return true;
 }
-bool MemoryDb::saveArticle(QVariantMap a,QVariantMap word){if(!valid&&!openExisting())return false;if(!store(db,a,word.isEmpty()?QVariantList{}:QVariantList{word}))return fail("儲存失敗：資料庫交易已回復");updateLists();msg=word.isEmpty()?"文章已保存至共用原庫":"單字已收藏，Widget 已同步";emit changed();return true;}
+bool MemoryDb::saveArticle(QVariantMap a,QVariantMap word){if(!valid)return fail("請先載入 SQLite，再收藏文章");if(!store(db,a,word.isEmpty()?QVariantList{}:QVariantList{word}))return fail("儲存失敗：資料庫交易已回復");updateLists();msg=word.isEmpty()?"文章已保存至 SQLite":"單字已收藏，Widget 已同步";emit changed();return true;}
 QVariantMap MemoryDb::loadArticle(qint64 id){
  if(!valid)return {};QSqlQuery q(db);q.prepare("SELECT title,url,source,en,zh FROM articles WHERE id=?");q.addBindValue(id);if(!q.exec()||!q.next())return {};
  QVariantMap a{{"title",q.value(0)},{"url",q.value(1)},{"source",q.value(2)}};QString body=q.value(3).toString(),translation=q.value(4).toString();QVariantList p;

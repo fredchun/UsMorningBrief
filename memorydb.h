@@ -22,8 +22,7 @@ public:
  QVariantList articles()const{return saved;}
  Q_INVOKABLE void refresh();
  Q_INVOKABLE void grant();
- Q_INVOKABLE void importFile();
- Q_INVOKABLE void createNew();
+ Q_INVOKABLE void reload();
  Q_INVOKABLE bool saveArticle(QVariantMap article,QVariantMap word={});
  Q_INVOKABLE QVariantMap loadArticle(qint64 id);
  static bool selfTest();
@@ -31,13 +30,12 @@ signals:void changed();
 private:
  Brief* brief;
  QSqlDatabase db;
- QString path,legacyPath,msg,autoMsg,pendingPath;
+ QString path,msg,autoMsg,pendingPath;
  QVariantList pendingAutosaves;
  bool persistPending();
  void flushAutosaves();
- bool valid=false,storageChecked=false;
+ bool valid=false;
  QVariantList saved;
- QTimer poll;
  bool openExisting();
  bool schema(QSqlDatabase&);
  bool fail(QString);

@@ -152,7 +152,7 @@ ApplicationWindow {
   onOpened:{reading=false;settingsOpen=false;if(brief.news.length===0&&!brief.newsBusy)brief.refreshNews()}
   ColumnLayout{anchors.fill:parent;spacing:4
    RowLayout{Layout.fillWidth:true;spacing:3
-    NavButton{text:newsDialog.reading?"‹":"關閉";Layout.preferredWidth:72;onClicked:{if(newsDialog.reading){articleReader.cancel();newsDialog.reading=false;newsDialog.settingsOpen=false}else newsDialog.close()}}
+    NavButton{text:newsDialog.reading?"‹ 返回":"關閉";Layout.preferredWidth:104;Layout.minimumHeight:48;font.bold:true;selected:newsDialog.reading;onClicked:{if(newsDialog.reading){articleReader.cancel();newsDialog.reading=false;newsDialog.settingsOpen=false}else newsDialog.close()}}
     Text{Layout.fillWidth:true;text:newsDialog.reading?"新聞精讀":"焦點新聞";color:"#eac58b";font.pixelSize:win.base;elide:Text.ElideRight}
     Text{text:win.versionLabel;color:"#b8a48b";font.pixelSize:12}
     NavButton{text:newsDialog.reading?"⚙":brief.newsBusy?"…":"更新";Layout.preferredWidth:68;enabled:newsDialog.reading||!brief.newsBusy;onClicked:{if(newsDialog.reading)newsDialog.settingsOpen=!newsDialog.settingsOpen;else brief.refreshNews()}}
@@ -185,20 +185,19 @@ ApplicationWindow {
        TextField{id:modelEdit;Layout.fillWidth:true;text:articleReader.model;placeholderText:"模型"}
        NavButton{text:"保存";onClicked:{if(articleReader.configure(keyEdit.text,modelEdit.text)){keyEdit.clear();newsDialog.settingsOpen=false}}}
       }
-      Text{visible:!memoryDb.ready;Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#eac58b";font.pixelSize:win.small;text:memoryDb.status}
-       RowLayout{visible:!memoryDb.ready;Layout.fillWidth:true
-        NavButton{Layout.fillWidth:true;text:memoryDb.permission?"匯入舊庫":"授權文件";onClicked:{if(memoryDb.permission)memoryDb.importFile();else memoryDb.grant()}}
-        NavButton{visible:memoryDb.permission;Layout.fillWidth:true;text:"建立新庫";onClicked:memoryDb.createNew()}
+       Text{Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#eac58b";font.pixelSize:win.small;text:memoryDb.status}
+       RowLayout{Layout.fillWidth:true
+        NavButton{Layout.fillWidth:true;text:memoryDb.ready?"重讀 SQLite":"載入 SQLite";onClicked:memoryDb.reload()}
+        NavButton{visible:!memoryDb.permission;Layout.fillWidth:true;text:"儲存權限";onClicked:memoryDb.grant()}
        }
      }
      Text{Layout.fillWidth:true;color:"#b99560";text:articleReader.status;font.pixelSize:win.small;wrapMode:Text.Wrap;textFormat:Text.PlainText}
-     Text{visible:articleReader.ready&&!memoryDb.ready;Layout.fillWidth:true;color:"#eac58b";font.pixelSize:win.small;wrapMode:Text.Wrap;text:"單字自動存檔需授權共用原庫"}
-     Text{visible:articleReader.ready&&memoryDb.ready;Layout.fillWidth:true;color:"#b8a48b";font.pixelSize:win.small;wrapMode:Text.Wrap;text:memoryDb.status}
-     RowLayout{Layout.fillWidth:true;visible:articleReader.vocabulary.length>0
-      Text{Layout.fillWidth:true;text:memoryDb.autoSaveStatus;color:"#f3d092";font.pixelSize:win.small;wrapMode:Text.Wrap}
-      NavButton{visible:!memoryDb.ready;text:memoryDb.permission?"匯入原庫":"授權";Layout.preferredWidth:100;onClicked:{if(memoryDb.permission)memoryDb.importFile();else memoryDb.grant()}}
-      NavButton{visible:memoryDb.ready&&memoryDb.autoSaveStatus.indexOf("失敗")>=0;text:"重試";Layout.preferredWidth:65;onClicked:memoryDb.refresh()}
-     }
+      RowLayout{Layout.fillWidth:true;visible:!newsDialog.settingsOpen
+       Text{Layout.fillWidth:true;text:memoryDb.status;color:memoryDb.ready?"#b8a48b":"#eac58b";font.pixelSize:win.small;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+       NavButton{visible:!memoryDb.ready;text:"載入 SQLite";Layout.preferredWidth:126;onClicked:memoryDb.reload()}
+       NavButton{visible:!memoryDb.permission;text:"授權";Layout.preferredWidth:64;onClicked:memoryDb.grant()}
+      }
+      Text{Layout.fillWidth:true;visible:articleReader.vocabulary.length>0;text:memoryDb.autoSaveStatus;color:"#f3d092";font.pixelSize:win.small;wrapMode:Text.Wrap}
      ScrollView{id:readScroll;Layout.fillWidth:true;Layout.fillHeight:true;clip:true;contentWidth:availableWidth
       Column{width:readScroll.availableWidth;spacing:8
        Text{width:parent.width;text:articleReader.title;color:"#f3d092";font.pixelSize:win.base+2;wrapMode:Text.Wrap;textFormat:Text.PlainText}
@@ -234,23 +233,20 @@ ApplicationWindow {
 
  Dialog{id:vocabDialog;title:"財經單字";modal:true;anchors.centerIn:parent;width:win.width-10;height:win.height-65;standardButtons:Dialog.Close
   property bool showArticles:false
-  onOpened:{showArticles=false;memoryDb.refresh()}
+  onOpened:{showArticles=false;if(memoryDb.ready)memoryDb.refresh()}
   ColumnLayout{anchors.fill:parent;spacing:4
    RowLayout{Layout.fillWidth:true
     Text{Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#eac58b";text:memoryDb.status;font.pixelSize:win.small}
     Text{text:win.versionLabel;color:"#b8a48b";font.pixelSize:12}
    }
-   RowLayout{visible:!memoryDb.ready;Layout.fillWidth:true
-    NavButton{text:"授權";visible:!memoryDb.permission;Layout.fillWidth:true;onClicked:memoryDb.grant()}
-    NavButton{text:"匯入原庫";visible:memoryDb.permission;Layout.fillWidth:true;onClicked:memoryDb.importFile()}
-    NavButton{text:"建立新庫";visible:memoryDb.permission;Layout.fillWidth:true;onClicked:memoryDb.createNew()}
-     NavButton{text:"重讀";Layout.fillWidth:true;onClicked:memoryDb.refresh()}
-   }
-   Text{visible:!memoryDb.ready;Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#b8a48b";font.pixelSize:win.small;text:memoryDb.status+"\n/Documents/DaFuGui/finance_english_memory.sqlite"}
+    RowLayout{Layout.fillWidth:true;visible:!memoryDb.ready
+     NavButton{text:"載入 SQLite";Layout.fillWidth:true;onClicked:memoryDb.reload()}
+     NavButton{text:"儲存權限";visible:!memoryDb.permission;Layout.fillWidth:true;onClicked:memoryDb.grant()}
+    }
    RowLayout{visible:memoryDb.ready;Layout.fillWidth:true
     NavButton{text:"單字";selected:!vocabDialog.showArticles;Layout.fillWidth:true;onClicked:vocabDialog.showArticles=false}
     NavButton{text:"文章";selected:vocabDialog.showArticles;Layout.fillWidth:true;onClicked:vocabDialog.showArticles=true}
-    NavButton{text:"↻";Layout.preferredWidth:48;onClicked:memoryDb.refresh()}
+    NavButton{text:"重讀";Layout.preferredWidth:76;onClicked:memoryDb.reload()}
    }
    StackLayout{Layout.fillWidth:true;Layout.fillHeight:true;currentIndex:vocabDialog.showArticles?1:0
     ListView{id:vocabList;clip:true;model:brief.vocab

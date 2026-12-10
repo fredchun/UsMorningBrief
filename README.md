@@ -56,3 +56,6 @@ API key saves immediately via existing Android Keystore fallback without file pe
 
 ## R1.5.5 — fixed permanent signing
 Signing uses the repository Actions secret MORNINGBRIEF_SIGNING_BUNDLE, containing a private PKCS12 and password. Never commit this bundle. The certificate SHA256 is pinned to 041edd9f50cd69cf1b8c363aaf3975b6623745215d84be718e6d71f067cccf15. Missing or mismatched signing configuration fails the build; no temporary key generation. A one-time migration from older ephemeral signatures is required; preserve shared DB before uninstalling. R1.5.4 app functionality unchanged.
+
+## R1.5.6 — manual direct SQLite loading
+News return button has explicit text and stronger contrast. No import, create-new or file-copy flow. Place the existing finance_english_memory.sqlite in Documents/DaFuGui, then Load SQLite; reload reopens the same file. Startup opens an already-present file; no background polling. Storage permission only when Android requires it. Pending vocabulary is kept and flushed to the loaded SQLite; key saving remains independent. Existing private signing pipeline, news extraction and widgets unchanged.
