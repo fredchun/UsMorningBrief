@@ -46,12 +46,12 @@ Brief::Brief(Market*m,QObject*p):QObject(p),market(m){
   QVariantList rows;auto quotes=market->roundQuotes();int readyCount=0;
   for(const auto&s:syms){auto q=quotes.value(s).toMap();bool ok=false;double pct=q.value("pct").toDouble(&ok);
    bool ready=ok&&std::isfinite(pct)&&market->usQuoteReady(q)&&(!q.value("close_unconfirmed").toBool()||q.value("consistent").toBool());
-   QVariantMap row{{"ready",ready},{"symbol",s}};if(ready){row["pct"]=pct;row["date"]=q.value("date");row["reference"]=q.value("close_unconfirmed").toBool()||!q.value("daily_close").toBool();++readyCount;}rows<<row;
+   QVariantMap row{{"ready",ready},{"symbol",s}};if(ready){row["pct"]=pct;row["date"]=q.value("date");row["reference"]=q.value("close_unconfirmed").toBool()||!q.value("daily_close").toBool();row["source"]=q.value("source");row["price"]=q.value("price");row["marketEpoch"]=q.value("market_ts").toLongLong()*1000;row["dailyClose"]=q.value("daily_close");++readyCount;}rows<<row;
   }
   const bool valuesChanged=cachedMarket.value("market").toList()!=rows;
   const bool stateChanged=cachedMarket.value("refreshing").toBool()!=running||cachedMarket.value("quoteDate").toString()!=target;
   if(valuesChanged||stateChanged){
-   cachedMarket["market"]=rows;cachedMarket["quoteDate"]=target;cachedMarket["refreshing"]=running;cachedMarket["readyCount"]=readyCount;
+   cachedMarket["market"]=rows;cachedMarket["quoteDate"]=target;cachedMarket["refreshing"]=running;cachedMarket["readyCount"]=readyCount;cachedMarket["attemptEpoch"]=QDateTime::currentMSecsSinceEpoch();
    if(valuesChanged&&readyCount>0){cachedMarket["updated"]=QDateTime::currentDateTime().toString("MM/dd HH:mm");cachedMarket["updatedEpoch"]=QDateTime::currentMSecsSinceEpoch();}
    else if(readyCount==0){cachedMarket.remove("updated");cachedMarket.remove("updatedEpoch");}
    publish();
@@ -67,7 +67,7 @@ void Brief::load(){QFile file(storage);if(!file.open(QIODevice::ReadOnly))return
  for(qsizetype i=headlines.size();i>0;--i){const auto row=headlines[i-1].toMap();if(!row.value("source").toString().contains("Investing.com",Qt::CaseInsensitive))continue;QUrl u(row.value("url").toString());auto host=u.host().toLower();if(u.scheme()!="https"||!(host=="investing.com"||host.endsWith(".investing.com"))||!u.userInfo().isEmpty()||!u.path().startsWith("/news/")||!QRegularExpression("-[0-9]+/?$").match(u.path()).hasMatch())headlines.removeAt(i-1);}
 // Old Reuters search entries point to an endpoint that requires authentication.
  for(qsizetype i=headlines.size();i>0;--i){auto row=headlines[i-1].toMap();auto src=row.value("source").toString();auto host=QUrl(row.value("url").toString()).host().toLower();if(src.compare("Reuters",Qt::CaseInsensitive)==0||src.compare("Reuters Markets",Qt::CaseInsensitive)==0||host=="reuters.com"||host.endsWith(".reuters.com"))headlines.removeAt(i-1);}
- cachedMarket=obj.value("cachedMarket").toMap();}
+ cachedMarket=obj.value("cachedMarket").toMap();cachedMarket["refreshing"]=false;}
 void Brief::save(){QDir().mkpath(QFileInfo(storage).absolutePath());QSaveFile file(storage);if(file.open(QIODevice::WriteOnly)){file.write(QJsonDocument::fromVariant(QVariantMap{{"news",headlines},{"cachedMarket",cachedMarket}}).toJson(QJsonDocument::Compact));file.commit();}}
 void Brief::rankNews(){std::vector<morning::Headline> n;std::map<std::string,morning::Quote> q;
  QSet<QString> cash;for(auto p:market->pages()){auto page=p.toList();if(page.value(2).toString()!="close")continue;for(auto i:page.value(3).toList())cash.insert(i.toList().value(1).toString());}
@@ -101,7 +101,7 @@ void Brief::syncWidgets(){
 }
 void Brief::publish(){save();
 #ifdef Q_OS_ANDROID
- auto c=QNativeInterface::QAndroidApplication::context();auto data=cachedMarket;if(widgetWordsDirty){data["vocabPending"]=widgetPendingWords;if(widgetDbAvailable)data["vocabBase"]=widgetDbWords;}if(!ranked.isEmpty()){data["news"]=ranked.first();data["newsList"]=ranked;}auto j=QJniObject::fromString(QString::fromUtf8(QJsonDocument::fromVariant(data).toJson(QJsonDocument::Compact)));QJniObject::callStaticMethod<void>("org/fred/morningbrief/WidgetCache","publish","(Landroid/content/Context;Ljava/lang/String;)V",c.object<jobject>(),j.object<jstring>());widgetWordsDirty=false;
+ auto c=QNativeInterface::QAndroidApplication::context();auto data=cachedMarket;data["quoteDate"]=market->usQuoteTarget();if(widgetWordsDirty){data["vocabPending"]=widgetPendingWords;if(widgetDbAvailable)data["vocabBase"]=widgetDbWords;}if(!ranked.isEmpty()){data["news"]=ranked.first();data["newsList"]=ranked;}auto j=QJniObject::fromString(QString::fromUtf8(QJsonDocument::fromVariant(data).toJson(QJsonDocument::Compact)));QJniObject::callStaticMethod<void>("org/fred/morningbrief/WidgetCache","publish","(Landroid/content/Context;Ljava/lang/String;)V",c.object<jobject>(),j.object<jstring>());widgetWordsDirty=false;
 #endif
 }
 void Brief::openUrl(QString s){if(webUrl(s))QDesktopServices::openUrl(QUrl(s));}

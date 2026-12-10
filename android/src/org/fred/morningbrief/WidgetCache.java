@@ -53,6 +53,9 @@ public final class WidgetCache {
  public static void publish(Context c,String json){
   try{synchronized(WidgetCache.class){
    JSONObject root=new JSONObject(json),old=read(c);
+   MarketSnapshot.publish(c,root,old);
+   // Market values now live in USMarket.json only. Leave news and vocabulary storage unchanged.
+   for(String key:new String[]{"market","quoteDate","updated","updatedEpoch","attemptEpoch","refreshing","readyCount"})root.remove(key);
    JSONArray base=root.has("vocabBase")?compact(root.optJSONArray("vocabBase")):old.optJSONArray("vocabBase");
    if(base==null)base=old.optJSONArray("vocab");
    JSONArray pending=root.has("vocabPending")?compact(root.optJSONArray("vocabPending")):old.optJSONArray("vocabPending");
