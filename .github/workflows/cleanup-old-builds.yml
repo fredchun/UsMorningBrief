@@ -1,0 +1,43 @@
+name: Clean obsolete UsMorningBrief APKs
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cleanup-old-builds.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Prune old APK previews and expired build outputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          # Keep the two newest downloadable previews as rollback copies.
+          gh api --paginate "repos/$repo/releases?per_page=100" | jq -s '[.[][] | select(.prerelease and (.draft|not) and (.tag_name|test("^r[0-9]+\\.[0-9]+\\.[0-9]+-[0-9]+-[0-9]+$")) and any(.assets[]; .name=="UsMorningBrief.apk"))] | sort_by(.published_at) | reverse' > "$tmp/releases.json"
+          jq -r '.[0:2][] | "KEEP release \(.tag_name)"' "$tmp/releases.json"
+          jq -r '.[2:][] | select(all(.assets[]; .name=="UsMorningBrief.apk" or .name=="signing-cert.sha256")) | [.id,.tag_name] | @tsv' "$tmp/releases.json" | while IFS=$'\t' read -r id tag; do
+            echo "DELETE obsolete preview $tag"
+            gh api --method DELETE "repos/$repo/releases/$id"
+          done
+          # Never delete active runs, current private-signing inputs or the two newest APK artifacts.
+          gh api --paginate "repos/$repo/actions/runs?status=completed&per_page=100" | jq -s '[.[].workflow_runs[] | select(.name=="UsMorningBrief Android APK preview")] | sort_by(.created_at) | reverse' > "$tmp/runs.json"
+          gh api --paginate "repos/$repo/actions/artifacts?per_page=100" | jq -s '[.[].artifacts[] | select(.expired|not)] | sort_by(.created_at) | reverse' > "$tmp/artifacts.json"
+          jq --slurpfile runs "$tmp/runs.json" -r '[.[]|select(.name=="UsMorningBrief-APK")][2:][] | select(.workflow_run.id as $run | any($runs[0][]; .id==$run)) | .id' "$tmp/artifacts.json" | while read -r id; do
+            echo "DELETE obsolete APK artifact $id"
+            gh api --method DELETE "repos/$repo/actions/artifacts/$id"
+          done
+          # Keep recent diagnostic failures, and never remove runs still holding any artifact.
+          gh api --paginate "repos/$repo/actions/artifacts?per_page=100" | jq -s '[.[].artifacts[] | select(.expired|not) | .workflow_run.id] | unique' > "$tmp/protected.json"
+          jq --slurpfile protected "$tmp/protected.json" -r '[.[] | select(.conclusion=="failure" or .conclusion=="cancelled")][2:][] | select(.id as $id | ($protected[0]|index($id)|not)) | .id' "$tmp/runs.json" | while read -r id; do
+            echo "DELETE old failed build $id"
+            gh api --method DELETE "repos/$repo/actions/runs/$id"
+          done
+          echo "Cleanup finished; latest APKs, active builds, source and signing configuration retained."
