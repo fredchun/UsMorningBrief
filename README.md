@@ -71,3 +71,6 @@ Create Documents/DaFuGui on startup, manual reload, and return from Android stor
 
 ## R1.6.0 — actual shared SQLite initialization
 When the authorized target directory contains no database, check known prior Android locations (both spelling variants and Documents), migrate a verified SQLite snapshot if found, otherwise initialize a compatible schema in a temporary file and publish by non-overwriting rename. Old database is never deleted; failure to migrate blocks empty initialization. Normal refresh commits pending articles and vocabulary only after verified database open; pending journal is retained on errors. No AI requests. Existing database, fixed signing, collection and widget behavior unchanged. Device acceptance pending.
+
+## R1.6.1 — scrollable native home widgets
+Both widgets use native ListView with RemoteViewsService for large cached collections, no paging buttons, tap vocabulary to speak and tap news to open the selected article (local-first). The market widget uses two compact 10sp quote lines and 9sp cache timestamp; the remaining space is the scrollable English headline list. Existing widget IDs and fixed signature retained. No automatic market/network/AI calls; refresh remains manual. Device validation pending.
