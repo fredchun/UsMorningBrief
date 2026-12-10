@@ -10,14 +10,17 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Require permanent signing configuration
+      - name: Check permanent signing configuration
+        id: signing
         env:
           MORNINGBRIEF_SIGNING_BUNDLE: ${{ secrets.MORNINGBRIEF_SIGNING_BUNDLE }}
         run: |
           set -euo pipefail
           if [ -z "$MORNINGBRIEF_SIGNING_BUNDLE" ]; then
-            echo "::error::Set MORNINGBRIEF_SIGNING_BUNDLE repository secret. Refusing to generate a temporary signing key."
-            exit 1
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Build only; original key must sign the APK privately before distribution."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-java@v4
         with:
@@ -78,7 +81,25 @@ jobs:
             echo "::warning::Transient dependency download failure; retrying Android packaging"
             sleep $((attempt * 30))
           done
+      - name: Prepare aligned package for private signing
+        if: steps.signing.outputs.ready == 'false'
+        run: |
+          set -euo pipefail
+          APK=$(find build-android -path '*/outputs/apk/*' -name '*.apk' -print -quit)
+          test -n "$APK"
+          mkdir -p private-signing-input
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$TOOLS/zipalign" -P 16 -f 4 "$APK" private-signing-input/UsMorningBrief-aligned.apk
+          cp "$TOOLS/lib/apksigner.jar" private-signing-input/apksigner.jar
+      - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.ready == 'false'
+        with:
+          name: R1.6.2-private-signing-input-NOT-FOR-INSTALLATION
+          path: private-signing-input/
+          if-no-files-found: error
+          retention-days: 1
       - name: Sign and verify APK with pinned permanent certificate
+        if: steps.signing.outputs.ready == 'true'
         env:
           MORNINGBRIEF_SIGNING_BUNDLE: ${{ secrets.MORNINGBRIEF_SIGNING_BUNDLE }}
         run: |
@@ -109,11 +130,13 @@ jobs:
           grep -Fx "Signer #1 certificate SHA-256 digest: $pin" "$RUNNER_TEMP/morningbrief-cert.txt"
           printf '%s\n' "$pin" > dist/signing-cert.sha256
       - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.ready == 'true'
         with:
           name: UsMorningBrief-APK
           path: dist/
           if-no-files-found: error
       - name: Publish preview direct APK download
+        if: steps.signing.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
