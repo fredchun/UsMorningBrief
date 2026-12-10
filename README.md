@@ -50,3 +50,6 @@ User requested simple API key persistence in existing shared SQLite without a pa
 
 ## R1.5.3 — Documents storage
 Android shared SQLite now uses `/storage/emulated/0/Documents/DaFuGui/finance_english_memory.sqlite` (app and widget). If missing, a compatible existing `/DaFuGui/Data/finance_english_memory.sqlite` is migrated by SQLite VACUUM INTO with schema and integrity verification, without overwriting the destination or deleting the old database. No empty fallback DB. Existing all-files permission and explicit import retained. News parser and widget UI unchanged. API key remains in the user-authorized shared SQLite as in R1.5.2; protect the database file. Android device verification pending.
+
+## R1.5.4 — storage usability
+API key saves immediately via existing Android Keystore fallback without file permissions; pending values synchronize into the single shared SQLite when available. Explicit Create New DB only when neither current nor known legacy DB exists; no overwrite. Existing direct-file permission is still required by Android for shared writable SQLite. Actual database status displayed. Activity reference fixes missing picker routing. News and widgets unchanged. Device verification pending.

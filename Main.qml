@@ -185,7 +185,11 @@ ApplicationWindow {
        TextField{id:modelEdit;Layout.fillWidth:true;text:articleReader.model;placeholderText:"模型"}
        NavButton{text:"保存";onClicked:{if(articleReader.configure(keyEdit.text,modelEdit.text)){keyEdit.clear();newsDialog.settingsOpen=false}}}
       }
-      NavButton{visible:!memoryDb.ready;Layout.fillWidth:true;text:memoryDb.permission?"匯入共用原庫":"授權共用資料夾";onClicked:{if(memoryDb.permission)memoryDb.importFile();else memoryDb.grant()}}
+      Text{visible:!memoryDb.ready;Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#eac58b";font.pixelSize:win.small;text:memoryDb.status}
+       RowLayout{visible:!memoryDb.ready;Layout.fillWidth:true
+        NavButton{Layout.fillWidth:true;text:memoryDb.permission?"匯入舊庫":"授權文件";onClicked:{if(memoryDb.permission)memoryDb.importFile();else memoryDb.grant()}}
+        NavButton{visible:memoryDb.permission;Layout.fillWidth:true;text:"建立新庫";onClicked:memoryDb.createNew()}
+       }
      }
      Text{Layout.fillWidth:true;color:"#b99560";text:articleReader.status;font.pixelSize:win.small;wrapMode:Text.Wrap;textFormat:Text.PlainText}
      Text{visible:articleReader.ready&&!memoryDb.ready;Layout.fillWidth:true;color:"#eac58b";font.pixelSize:win.small;wrapMode:Text.Wrap;text:"單字自動存檔需授權共用原庫"}
@@ -239,9 +243,10 @@ ApplicationWindow {
    RowLayout{visible:!memoryDb.ready;Layout.fillWidth:true
     NavButton{text:"授權";visible:!memoryDb.permission;Layout.fillWidth:true;onClicked:memoryDb.grant()}
     NavButton{text:"匯入原庫";visible:memoryDb.permission;Layout.fillWidth:true;onClicked:memoryDb.importFile()}
-    NavButton{text:"重讀";Layout.fillWidth:true;onClicked:memoryDb.refresh()}
+    NavButton{text:"建立新庫";visible:memoryDb.permission;Layout.fillWidth:true;onClicked:memoryDb.createNew()}
+     NavButton{text:"重讀";Layout.fillWidth:true;onClicked:memoryDb.refresh()}
    }
-   Text{visible:!memoryDb.ready;Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#b8a48b";font.pixelSize:win.small;text:"/Documents/DaFuGui/finance_english_memory.sqlite"}
+   Text{visible:!memoryDb.ready;Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#b8a48b";font.pixelSize:win.small;text:memoryDb.status+"\n/Documents/DaFuGui/finance_english_memory.sqlite"}
    RowLayout{visible:memoryDb.ready;Layout.fillWidth:true
     NavButton{text:"單字";selected:!vocabDialog.showArticles;Layout.fillWidth:true;onClicked:vocabDialog.showArticles=false}
     NavButton{text:"文章";selected:vocabDialog.showArticles;Layout.fillWidth:true;onClicked:vocabDialog.showArticles=true}

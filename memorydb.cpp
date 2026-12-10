@@ -65,6 +65,26 @@ void MemoryDb::grant(){
  auto c=context();QJniObject::callStaticMethod<void>(storageClass,"grant","(Landroid/content/Context;)V",c.object<jobject>());
 #endif
 }
+void MemoryDb::createNew(){
+ if(!permission()){grant();return;}
+ if(QFile::exists(path)||QFileInfo(legacyPath).isFile()){refresh();return;}
+ if(path.isEmpty()||!QDir().mkpath(QFileInfo(path).absolutePath())){fail("無法建立 Documents/DaFuGui");return;}
+ QTemporaryDir temp(QFileInfo(path).absolutePath()+"/.morning-new-XXXXXX");
+ if(!temp.isValid()){fail("無法建立暫存資料庫");return;}
+ const QString snapshot=temp.filePath("new.sqlite");bool ok=false;
+ {
+  auto fresh=QSqlDatabase::addDatabase("QSQLITE","morning_new_db");
+  fresh.setDatabaseName(snapshot);
+  ok=fresh.open()&&exec(fresh,"CREATE TABLE articles(id INTEGER PRIMARY KEY,title TEXT,url TEXT,en TEXT,zh TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP,source TEXT)")
+    &&exec(fresh,"CREATE TABLE vocab(id INTEGER PRIMARY KEY,word TEXT COLLATE NOCASE UNIQUE,kk TEXT,pos TEXT,zh TEXT,example TEXT,source_title TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP)")
+    &&exec(fresh,"CREATE TABLE article_vocab(article_title TEXT,word TEXT COLLATE NOCASE,kk TEXT,pos TEXT,zh TEXT,example TEXT,PRIMARY KEY(article_title,word))")
+    &&schema(fresh)&&compatible(fresh);
+  fresh.close();
+ }
+ QSqlDatabase::removeDatabase("morning_new_db");
+ if(!ok||QFile::exists(path)||QFileInfo(legacyPath).isFile()||!QFile::rename(snapshot,path)){fail("建立失敗；未覆寫任何原庫");return;}
+ refresh();
+}
 void MemoryDb::importFile(){
  if(!permission()){grant();return;}if(QFile::exists(path)){refresh();return;}
 #ifdef Q_OS_ANDROID
@@ -127,7 +147,7 @@ bool MemoryDb::openExisting(){
  if(path.isEmpty()||!QDir().mkpath(QFileInfo(path).absolutePath()))return fail("無法建立 Documents/DaFuGui；請檢查權限");
  if(!QFile::exists(path)&&QFileInfo(legacyPath).isFile()&&!migrateDatabase(legacyPath,path))return fail("舊資料庫遷移失敗；原庫保留，可重新整理或匯入備份");
 #endif
- if(path.isEmpty()||!QFileInfo(path).isFile())return fail("未找到原有 SQLite；請匯入原資料庫，不會建立空白副本");
+ if(path.isEmpty()||!QFileInfo(path).isFile())return fail("已授權，但未找到原庫｜可匯入舊庫或建立新庫");
  {QFile file(path);if(!file.open(QIODevice::ReadOnly)||file.read(16)!=QByteArray("SQLite format 3\0",16))return fail("同名檔案不是 SQLite，未修改");}
  db.setDatabaseName(path);if(!db.open())return fail("資料庫無法開啟；請檢查權限");
  bool ok=compatible(db);

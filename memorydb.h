@@ -23,6 +23,7 @@ public:
  Q_INVOKABLE void refresh();
  Q_INVOKABLE void grant();
  Q_INVOKABLE void importFile();
+ Q_INVOKABLE void createNew();
  Q_INVOKABLE bool saveArticle(QVariantMap article,QVariantMap word={});
  Q_INVOKABLE QVariantMap loadArticle(qint64 id);
  static bool selfTest();

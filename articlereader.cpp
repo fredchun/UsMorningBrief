@@ -316,6 +316,10 @@ ArticleReader::ArticleReader(Market*m,QObject*p):QObject(p),market(m){
  net.setCookieJar(new QNetworkCookieJar(&net));
 #ifdef Q_OS_ANDROID
  auto c=QNativeInterface::QAndroidApplication::context();secret=QJniObject::callStaticObjectMethod("org/fred/morningbrief/SecureSettings","load","(Landroid/content/Context;)Ljava/lang/String;",c.object<jobject>()).toString();auto model=QJniObject::callStaticObjectMethod("org/fred/morningbrief/SecureSettings","model","(Landroid/content/Context;)Ljava/lang/String;",c.object<jobject>()).toString();if(!model.isEmpty())modelName=model;
+ if(!secret.isEmpty()){
+  secretSaved=true;secretPending=QJniObject::callStaticMethod<jboolean>("org/fred/morningbrief/SecureSettings","pending","(Landroid/content/Context;)Z",c.object<jobject>());
+  secretStatus="Key 已保存於本機｜不需資料夾授權";
+ }
 #endif
 }
 void ArticleReader::attachMemory(MemoryDb* db){
@@ -334,9 +338,16 @@ void ArticleReader::syncAiSettings(){
   if(!secret.isEmpty())secretPending=true;
  }
  if(!secretPending)return;
- secretSaved=memory->saveAiSettings(secret,modelName);
- if(secretSaved){secretPending=false;secretStatus="Key 已保存於共用原庫｜自動讀取";}
- else secretStatus="Key 存檔失敗｜本次可用，請重試";
+ const bool sqlSaved=memory->saveAiSettings(secret,modelName);
+ if(sqlSaved){
+  secretSaved=true;secretPending=false;secretStatus="Key 已保存於共用原庫｜自動讀取";
+#ifdef Q_OS_ANDROID
+  auto c=QNativeInterface::QAndroidApplication::context();
+  const auto k=QJniObject::fromString(secret),m=QJniObject::fromString(modelName);
+  if(QJniObject::callStaticMethod<jboolean>("org/fred/morningbrief/SecureSettings","save","(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Z",c.object<jobject>(),k.object<jstring>(),m.object<jstring>()))
+   QJniObject::callStaticMethod<void>("org/fred/morningbrief/SecureSettings","synced","(Landroid/content/Context;)V",c.object<jobject>());
+#endif
+ }else secretStatus=secretSaved?"Key 已保存於本機｜共用原庫待同步":"Key 存檔失敗｜本次可用，請重試";
  emit changed();
 }
 bool ArticleReader::configure(QString key,QString model){
@@ -345,7 +356,13 @@ bool ArticleReader::configure(QString key,QString model){
  if(!model.isEmpty())modelName=model;
  if(secret.isEmpty()){secretStatus="請先輸入 API Key";emit changed();return false;}
  secretPending=true;secretSaved=false;
- secretStatus="Key 尚未存檔｜請授權並匯入共用原庫";
+ secretStatus="Key 尚未存檔";
+#ifdef Q_OS_ANDROID
+ auto c=QNativeInterface::QAndroidApplication::context();
+ const auto k=QJniObject::fromString(secret),m=QJniObject::fromString(modelName);
+ secretSaved=QJniObject::callStaticMethod<jboolean>("org/fred/morningbrief/SecureSettings","save","(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)Z",c.object<jobject>(),k.object<jstring>(),m.object<jstring>());
+ if(secretSaved)secretStatus="Key 已保存於本機｜不需資料夾授權";
+#endif
  syncAiSettings();emit changed();return secretSaved;
 }
 QVariantMap ArticleReader::snapshot()const{return {{"title",headline},{"url",link},{"source",origin},{"model",modelName},{"paragraphs",pairs},{"summary",analysis},{"headlineZh",zhTitle}};}
