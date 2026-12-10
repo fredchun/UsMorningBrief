@@ -42,6 +42,7 @@ private:
  void updateCombined();
  bool enqueueArticle(QVariantMap article,QVariantList words);
  bool openExisting();
+ static bool ensureFolder(const QString& databasePath);
  bool schema(QSqlDatabase&);
  bool fail(QString);
  void updateLists();

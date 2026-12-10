@@ -65,3 +65,6 @@ Compact one-line SQLite status; all database controls under settings. Check cano
 
 ## R1.5.8 — unified local collections and home widgets
 Collections include pending journal articles, count and newest-first order, with direct offline reopen and no AI. Manual collection can persist to the pending journal if the fixed SQLite is unavailable. Pending vocabulary is deduplicated with SQLite vocabulary and mirrored to home widget; native sync retains pending and last successful snapshot on I/O errors. Android widget settings entry supports pinning both widgets (launcher confirmation required), count check and manual local sync. Widget height controls number of rows. No scheduled network requests. Fixed certificate unchanged. Device acceptance pending.
+
+## R1.5.9 — initialize shared folder
+Create Documents/DaFuGui on startup, manual reload, and return from Android storage permission settings; no database is created or overwritten. Show creation failures explicitly and load existing SQLite if available after permission is granted. Test verifies directory creation without creating a database. Same fixed certificate, collection and widgets unchanged.

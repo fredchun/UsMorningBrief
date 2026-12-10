@@ -68,7 +68,10 @@ MemoryDb::MemoryDb(Brief*b,QObject*p):QObject(p),brief(b){
   const QString error=QJniObject::callStaticObjectMethod(storageClass,"takeStatus","(Landroid/content/Context;)Ljava/lang/String;",c.object<jobject>()).toString();
   if(!error.isEmpty()){fail(error);return;}
   if(!permission()&&valid){db.close();valid=false;saved.clear();dbWords.clear();updateCombined();}
-  if(!valid)msg=permission()?QString("請載入 SQLite：%1").arg(path):"SQLite 尚無儲存權限";
+  if(permission()){
+   if(!ensureFolder(path)){fail("無法建立 Documents/DaFuGui 資料夾");return;}
+   if(!valid){refresh();return;}
+  }else if(!valid)msg="SQLite 尚無儲存權限";
   emit changed();
  });
 #endif
@@ -137,10 +140,16 @@ bool MemoryDb::schema(QSqlDatabase&d){
 }
 QVariantMap MemoryDb::aiSettings()const{return valid&&permission()?readAi(db):QVariantMap{};}
 bool MemoryDb::saveAiSettings(const QString& key,const QString& model){return valid&&permission()&&writeAi(db,key,model);}
+bool MemoryDb::ensureFolder(const QString& databasePath){
+ if(databasePath.isEmpty()||!QDir::isAbsolutePath(databasePath))return false;
+ const QString folder=QFileInfo(databasePath).absolutePath();
+ return QDir().mkpath(folder)&&QFileInfo(folder).isDir();
+}
 bool MemoryDb::openExisting(){
  if(db.isOpen())db.close();valid=false;
  if(!permission())return fail("SQLite 尚無儲存權限｜請按儲存權限");
- if(path.isEmpty()||!QFileInfo(path).isFile())return fail("未找到 SQLite：/Documents/DaFuGui/finance_english_memory.sqlite");
+ if(!ensureFolder(path))return fail("無法建立資料夾："+QFileInfo(path).absolutePath());
+ if(!QFileInfo(path).isFile())return fail("資料夾已建立｜請將 SQLite 放入 "+QFileInfo(path).absolutePath());
  {QFile file(path);if(!file.open(QIODevice::ReadOnly)||file.read(16)!=QByteArray("SQLite format 3\0",16))return fail("同名檔案不是 SQLite，未修改");}
  db.setDatabaseName(path);if(!db.open())return fail("資料庫無法開啟；請檢查權限");
  bool ok=compatible(db);
@@ -366,5 +375,8 @@ bool MemoryDb::selfTest(){
   copied.close();
  }
  QSqlDatabase::removeDatabase("migration_check");
+ QTemporaryDir folderFixture;
+ const QString missing=folderFixture.filePath("Documents/DaFuGui/finance_english_memory.sqlite");
+ ok=ok&&folderFixture.isValid()&&ensureFolder(missing)&&QFileInfo(QFileInfo(missing).absolutePath()).isDir()&&!QFile::exists(missing)&&ensureFolder(missing)&&!QFile::exists(missing);
  qInfo()<<"Shared SQLite and Documents migration fixture"<<(ok?"PASS":"FAIL");return ok;
 }
