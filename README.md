@@ -59,3 +59,6 @@ Signing uses the repository Actions secret MORNINGBRIEF_SIGNING_BUNDLE, containi
 
 ## R1.5.6 — manual direct SQLite loading
 News return button has explicit text and stronger contrast. No import, create-new or file-copy flow. Place the existing finance_english_memory.sqlite in Documents/DaFuGui, then Load SQLite; reload reopens the same file. Startup opens an already-present file; no background polling. Storage permission only when Android requires it. Pending vocabulary is kept and flushed to the loaded SQLite; key saving remains independent. Existing private signing pipeline, news extraction and widgets unchanged.
+
+## R1.5.7 — local-first news reading
+Compact one-line SQLite status; all database controls under settings. Check canonical URL and title against complete saved AI analyses before network fetch, at publisher URL and before any AI request. Store full results even with zero vocabulary; existing pending journal is reusable until SQLite is loaded. Cache includes source/feed URLs, article content hash, translations and vocabulary; older analyses checked for matching hash and complete segment alignment. No automatic AI requests. Historical analysis labeled old. Same signing pipeline.

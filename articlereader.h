@@ -15,6 +15,7 @@ class ArticleReader:public QObject {
  Q_PROPERTY(QVariantList vocabulary READ vocabulary NOTIFY changed)
  Q_PROPERTY(bool busy READ busy NOTIFY changed)
  Q_PROPERTY(bool ready READ ready NOTIFY changed)
+ Q_PROPERTY(bool analyzed READ analyzed NOTIFY changed)
  Q_PROPERTY(QString keyStatus READ keyStatus NOTIFY changed)
  Q_PROPERTY(bool keySaved READ keySaved NOTIFY changed)
  Q_PROPERTY(bool keyConfigured READ keyConfigured NOTIFY changed)
@@ -24,6 +25,7 @@ public:
  QString title()const{return headline;} QString source()const{return origin;} QString url()const{return link;}
  QString status()const{return message;} QString summary()const{return analysis;} QString headlineZh()const{return zhTitle;}
  QVariantList paragraphs()const{return pairs;} QVariantList vocabulary()const{return words;}
+ bool analyzed()const{return aiComplete;}
  bool busy()const{return working;} bool ready()const{return !original.isEmpty();} bool keyConfigured()const{return !secret.isEmpty();} QString model()const{return modelName;}
  QString keyStatus()const{return secretStatus;}
  bool keySaved()const{return secretSaved;}
@@ -44,6 +46,8 @@ private:
  QString secretStatus="尚未設定 API Key";
  void syncAiSettings();
  QStringList original;QVariantList pairs,words;
+ QString feedUrl;bool aiComplete=false;
+ bool restoreLocal(const QString& url);
  struct Attempt{QUrl url;QString kind;QUrl article;QByteArray post;};
  QList<Attempt> queue;QSet<QString> attempted;QStringList failures;QElapsedTimer budget;
  void stop();void fail(QString);void requestArticle(QUrl);void nextArticle();void enqueue(QUrl,QString,QUrl={},QByteArray={},bool=false);void variants(QUrl,bool=false);

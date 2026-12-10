@@ -20,6 +20,7 @@ public:
  QVariantMap aiSettings() const;
  bool saveAiSettings(const QString& key,const QString& model);
  QVariantList articles()const{return saved;}
+ QVariantMap findAnalysis(const QString& url,const QString& title);
  Q_INVOKABLE void refresh();
  Q_INVOKABLE void grant();
  Q_INVOKABLE void reload();
@@ -43,4 +44,5 @@ private:
  static bool compatible(QSqlDatabase&);
  static bool migrateDatabase(const QString& source,const QString& dest);
  static bool store(QSqlDatabase&,QVariantMap,QVariantList);
+ static QVariantMap cached(QSqlDatabase&,const QString&,const QString&);
 };

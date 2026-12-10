@@ -174,7 +174,7 @@ ApplicationWindow {
     ColumnLayout{spacing:4
      RowLayout{Layout.fillWidth:true;spacing:3
       NavButton{text:"原文";Layout.fillWidth:true;enabled:!articleReader.busy;onClicked:articleReader.reload()}
-      NavButton{text:"AI 精讀";Layout.fillWidth:true;enabled:articleReader.ready&&!articleReader.busy;onClicked:{if(articleReader.keyConfigured)articleReader.analyze();else newsDialog.settingsOpen=true}}
+      NavButton{text:articleReader.analyzed?"已精讀":"AI 精讀";Layout.fillWidth:true;enabled:articleReader.ready&&!articleReader.busy&&!articleReader.analyzed;onClicked:{if(articleReader.keyConfigured)articleReader.analyze();else newsDialog.settingsOpen=true}}
       NavButton{text:"原網頁";Layout.fillWidth:true;onClicked:brief.openUrl(articleReader.url)}
       NavButton{text:"收藏";Layout.fillWidth:true;enabled:articleReader.ready&&!articleReader.busy;onClicked:memoryDb.saveArticle(articleReader.snapshot(),{})}
      }
@@ -185,19 +185,14 @@ ApplicationWindow {
        TextField{id:modelEdit;Layout.fillWidth:true;text:articleReader.model;placeholderText:"模型"}
        NavButton{text:"保存";onClicked:{if(articleReader.configure(keyEdit.text,modelEdit.text)){keyEdit.clear();newsDialog.settingsOpen=false}}}
       }
-       Text{Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#eac58b";font.pixelSize:win.small;text:memoryDb.status}
+       Text{Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#b8a48b";font.pixelSize:12;text:memoryDb.status+(memoryDb.autoSaveStatus.length?"\n"+memoryDb.autoSaveStatus:"")}
        RowLayout{Layout.fillWidth:true
         NavButton{Layout.fillWidth:true;text:memoryDb.ready?"重讀 SQLite":"載入 SQLite";onClicked:memoryDb.reload()}
         NavButton{visible:!memoryDb.permission;Layout.fillWidth:true;text:"儲存權限";onClicked:memoryDb.grant()}
        }
      }
      Text{Layout.fillWidth:true;color:"#b99560";text:articleReader.status;font.pixelSize:win.small;wrapMode:Text.Wrap;textFormat:Text.PlainText}
-      RowLayout{Layout.fillWidth:true;visible:!newsDialog.settingsOpen
-       Text{Layout.fillWidth:true;text:memoryDb.status;color:memoryDb.ready?"#b8a48b":"#eac58b";font.pixelSize:win.small;wrapMode:Text.Wrap;textFormat:Text.PlainText}
-       NavButton{visible:!memoryDb.ready;text:"載入 SQLite";Layout.preferredWidth:126;onClicked:memoryDb.reload()}
-       NavButton{visible:!memoryDb.permission;text:"授權";Layout.preferredWidth:64;onClicked:memoryDb.grant()}
-      }
-      Text{Layout.fillWidth:true;visible:articleReader.vocabulary.length>0;text:memoryDb.autoSaveStatus;color:"#f3d092";font.pixelSize:win.small;wrapMode:Text.Wrap}
+     Text{visible:!newsDialog.settingsOpen;Layout.fillWidth:true;text:(memoryDb.ready?"SQLite 已載入":"SQLite 未載入")+(articleReader.analyzed&&memoryDb.autoSaveStatus.length>0?"｜"+memoryDb.autoSaveStatus:"");color:"#b8a48b";font.pixelSize:12;maximumLineCount:1;elide:Text.ElideRight;TapHandler{onTapped:newsDialog.settingsOpen=true}}
      ScrollView{id:readScroll;Layout.fillWidth:true;Layout.fillHeight:true;clip:true;contentWidth:availableWidth
       Column{width:readScroll.availableWidth;spacing:8
        Text{width:parent.width;text:articleReader.title;color:"#f3d092";font.pixelSize:win.base+2;wrapMode:Text.Wrap;textFormat:Text.PlainText}
