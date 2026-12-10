@@ -53,3 +53,6 @@ Android shared SQLite now uses `/storage/emulated/0/Documents/DaFuGui/finance_en
 
 ## R1.5.4 — storage usability
 API key saves immediately via existing Android Keystore fallback without file permissions; pending values synchronize into the single shared SQLite when available. Explicit Create New DB only when neither current nor known legacy DB exists; no overwrite. Existing direct-file permission is still required by Android for shared writable SQLite. Actual database status displayed. Activity reference fixes missing picker routing. News and widgets unchanged. Device verification pending.
+
+## R1.5.5 — fixed permanent signing
+Signing uses the repository Actions secret MORNINGBRIEF_SIGNING_BUNDLE, containing a private PKCS12 and password. Never commit this bundle. The certificate SHA256 is pinned to 041edd9f50cd69cf1b8c363aaf3975b6623745215d84be718e6d71f067cccf15. Missing or mismatched signing configuration fails the build; no temporary key generation. A one-time migration from older ephemeral signatures is required; preserve shared DB before uninstalling. R1.5.4 app functionality unchanged.

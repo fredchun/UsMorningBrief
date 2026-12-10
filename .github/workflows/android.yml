@@ -10,6 +10,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Require permanent signing configuration
+        env:
+          MORNINGBRIEF_SIGNING_BUNDLE: ${{ secrets.MORNINGBRIEF_SIGNING_BUNDLE }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MORNINGBRIEF_SIGNING_BUNDLE" ]; then
+            echo "::error::Set MORNINGBRIEF_SIGNING_BUNDLE repository secret. Refusing to generate a temporary signing key."
+            exit 1
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -69,47 +78,43 @@ jobs:
             echo "::warning::Transient dependency download failure; retrying Android packaging"
             sleep $((attempt * 30))
           done
-      - name: Sign and verify APK
+      - name: Sign and verify APK with pinned permanent certificate
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          SIGNING_CERT_SHA256: ${{ secrets.SIGNING_CERT_SHA256 }}
+          MORNINGBRIEF_SIGNING_BUNDLE: ${{ secrets.MORNINGBRIEF_SIGNING_BUNDLE }}
         run: |
           set -euo pipefail
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/morningbrief.p12" "$RUNNER_TEMP/morningbrief.pass" "$RUNNER_TEMP/morningbrief.der" "$RUNNER_TEMP/aligned.apk"' EXIT
+          python3 - <<'PY'
+          import os, json, base64, pathlib
+          obj=json.loads(os.environ["MORNINGBRIEF_SIGNING_BUNDLE"])
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])
+          (p/"morningbrief.p12").write_bytes(base64.b64decode(obj["keystore"],validate=True))
+          password=obj["password"]
+          if not isinstance(password,str) or not password or "\n" in password or "\r" in password:
+              raise SystemExit("Invalid signing bundle")
+          (p/"morningbrief.pass").write_text(password+"\n")
+          PY
+          keytool -exportcert -keystore "$RUNNER_TEMP/morningbrief.p12" -storetype PKCS12 -storepass:file "$RUNNER_TEMP/morningbrief.pass" -alias morningbrief-release -file "$RUNNER_TEMP/morningbrief.der"
+          pin="041edd9f50cd69cf1b8c363aaf3975b6623745215d84be718e6d71f067cccf15"
+          actual="$(sha256sum "$RUNNER_TEMP/morningbrief.der" | cut -d' ' -f1)"
+          test "$actual" = "$pin" || { echo "::error::Signing certificate differs from pinned identity"; exit 1; }
           APK=$(find build-android -path '*/outputs/apk/*' -name '*.apk' -print -quit)
           test -n "$APK"
           mkdir -p dist
           TOOLS="$ANDROID_HOME/build-tools/35.0.0"
           "$TOOLS/zipalign" -P 16 -f 4 "$APK" "$RUNNER_TEMP/aligned.apk"
-          if [ -z "$KEYSTORE_BASE64" ] && [ -z "$KEYSTORE_PASSWORD" ] && [ -z "$KEY_ALIAS" ] && [ -z "$KEY_PASSWORD" ] && [ -z "$SIGNING_CERT_SHA256" ]; then
-            echo '::warning::Temporary test signature authorized. This APK cannot upgrade an installation signed with a different key.'
-            keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -alias morningbrief-test -storepass android -keypass android -dname 'CN=UsMorningBrief Test' -keyalg RSA -keysize 2048 -validity 3650
-            "$TOOLS/apksigner" sign --ks "$RUNNER_TEMP/test.jks" --ks-key-alias morningbrief-test --ks-pass pass:android --key-pass pass:android --out dist/UsMorningBrief.apk "$RUNNER_TEMP/aligned.apk"
-          else
-            if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ] || [ -z "$SIGNING_CERT_SHA256" ]; then
-              echo '::error::Incomplete permanent signing configuration; refusing to replace it.'
-              exit 1
-            fi
-            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/morningbrief.jks"
-            "$TOOLS/apksigner" sign --ks "$RUNNER_TEMP/morningbrief.jks" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out dist/UsMorningBrief.apk "$RUNNER_TEMP/aligned.apk"
-            "$TOOLS/apksigner" verify --verbose --print-certs dist/UsMorningBrief.apk > "$RUNNER_TEMP/morningbrief-cert.txt"
-            actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/morningbrief-cert.txt" | head -n 1)
-            if [ -z "$actual" ] || [ "$actual" != "$SIGNING_CERT_SHA256" ]; then
-              echo '::error::Signing certificate fingerprint mismatch. Refusing to publish APK.'
-              exit 1
-            fi
-            echo 'Permanent signing certificate verified.'
-          fi
-          "$TOOLS/apksigner" verify --verbose --print-certs dist/UsMorningBrief.apk
+          "$TOOLS/apksigner" sign --ks "$RUNNER_TEMP/morningbrief.p12" --ks-type PKCS12 --ks-key-alias morningbrief-release --ks-pass "file:$RUNNER_TEMP/morningbrief.pass" --key-pass "file:$RUNNER_TEMP/morningbrief.pass" --out dist/UsMorningBrief.apk "$RUNNER_TEMP/aligned.apk"
+          "$TOOLS/apksigner" verify --verbose --print-certs dist/UsMorningBrief.apk | tee "$RUNNER_TEMP/morningbrief-cert.txt"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $pin" "$RUNNER_TEMP/morningbrief-cert.txt"
+          printf '%s\n' "$pin" > dist/signing-cert.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: UsMorningBrief-APK
-          path: dist/UsMorningBrief.apk
+          path: dist/
           if-no-files-found: error
       - name: Publish preview direct APK download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "r1.5.4-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" dist/UsMorningBrief.apk --target "$GITHUB_SHA" --title "美股晨間報 R1.5.4 Android preview" --prerelease --notes 'Internal article reading and manual DeepSeek bilingual analysis; user-authorized local shared SQLite Key storage, shared original SQLite, automatic batch vocabulary and associated article save, widget sync. Ranking unchanged; Yahoo direct listing retained. Investing.com uses its own stock-news RSS and rejects intermediary links. Legacy v1.1.6 Yahoo Reader parser and original direct publisher endpoint; strict score order and title dedup. No alternate network endpoints. Android live source verification pending. DXY and Taiwan night futures widget values withheld pending validation. Temporary test signature if no permanent secrets. Google decoder updated to current RSS splash + four-field envelope. Widget edition: native read-only vocabulary sync, per-widget page offsets, resize, TTS, and explicit market refresh action; news reader frozen at R1.4.9. Widget device testing pending. R1.5.3 uses Documents/DaFuGui/finance_english_memory.sqlite for both app and widget. Legacy database migrated using validated SQLite snapshot, no overwrite or delete. R1.5.4 decouples key save from external database permission; explicit new shared DB creation only if no existing legacy or destination; status and activity routing fixed. No device acceptance yet.'
+          gh release create "r1.5.5-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" dist/UsMorningBrief.apk dist/signing-cert.sha256 --target "$GITHUB_SHA" --title "美股晨間報 R1.5.5 Android fixed signing" --prerelease --notes 'Internal article reading and manual DeepSeek bilingual analysis; user-authorized local shared SQLite Key storage, shared original SQLite, automatic batch vocabulary and associated article save, widget sync. Ranking unchanged; Yahoo direct listing retained. Investing.com uses its own stock-news RSS and rejects intermediary links. Legacy v1.1.6 Yahoo Reader parser and original direct publisher endpoint; strict score order and title dedup. No alternate network endpoints. Android live source verification pending. DXY and Taiwan night futures widget values withheld pending validation. Pinned permanent certificate; missing or mismatched signing secret fails build. Google decoder updated to current RSS splash + four-field envelope. Widget edition: native read-only vocabulary sync, per-widget page offsets, resize, TTS, and explicit market refresh action; news reader frozen at R1.4.9. Widget device testing pending. R1.5.3 uses Documents/DaFuGui/finance_english_memory.sqlite for both app and widget. Legacy database migrated using validated SQLite snapshot, no overwrite or delete. R1.5.4 decouples key save from external database permission; explicit new shared DB creation only if no existing legacy or destination; status and activity routing fixed. No device acceptance yet.'
