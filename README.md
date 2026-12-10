@@ -47,3 +47,6 @@ On validated DeepSeek analysis completion, save all returned vocabulary and its 
 
 ## R1.5.2
 User requested simple API key persistence in existing shared SQLite without a password or encryption. Add only morningbrief_ai_settings singleton table, parameterized read/write, automatic load after DB authorization/open, one-time migration of legacy private Keystore key if SQL has no key, explicit new key wins. No key in logs, Widget cache, source or pending vocabulary journal. Shared database is sensitive: anyone with file access can read the key; do not publish it. No new database. Existing signing configuration and all other features unchanged. Fixture tests use dummy values only. Device testing pending.
+
+## R1.5.3 — Documents storage
+Android shared SQLite now uses `/storage/emulated/0/Documents/DaFuGui/finance_english_memory.sqlite` (app and widget). If missing, a compatible existing `/DaFuGui/Data/finance_english_memory.sqlite` is migrated by SQLite VACUUM INTO with schema and integrity verification, without overwriting the destination or deleting the old database. No empty fallback DB. Existing all-files permission and explicit import retained. News parser and widget UI unchanged. API key remains in the user-authorized shared SQLite as in R1.5.2; protect the database file. Android device verification pending.

@@ -30,11 +30,11 @@ signals:void changed();
 private:
  Brief* brief;
  QSqlDatabase db;
- QString path,msg,autoMsg,pendingPath;
+ QString path,legacyPath,msg,autoMsg,pendingPath;
  QVariantList pendingAutosaves;
  bool persistPending();
  void flushAutosaves();
- bool valid=false;
+ bool valid=false,storageChecked=false;
  QVariantList saved;
  QTimer poll;
  bool openExisting();
@@ -42,5 +42,6 @@ private:
  bool fail(QString);
  void updateLists();
  static bool compatible(QSqlDatabase&);
+ static bool migrateDatabase(const QString& source,const QString& dest);
  static bool store(QSqlDatabase&,QVariantMap,QVariantList);
 };

@@ -241,7 +241,7 @@ ApplicationWindow {
     NavButton{text:"匯入原庫";visible:memoryDb.permission;Layout.fillWidth:true;onClicked:memoryDb.importFile()}
     NavButton{text:"重讀";Layout.fillWidth:true;onClicked:memoryDb.refresh()}
    }
-   Text{visible:!memoryDb.ready;Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#b8a48b";font.pixelSize:win.small;text:"/DaFuGui/Data/finance_english_memory.sqlite"}
+   Text{visible:!memoryDb.ready;Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#b8a48b";font.pixelSize:win.small;text:"/Documents/DaFuGui/finance_english_memory.sqlite"}
    RowLayout{visible:memoryDb.ready;Layout.fillWidth:true
     NavButton{text:"單字";selected:!vocabDialog.showArticles;Layout.fillWidth:true;onClicked:vocabDialog.showArticles=false}
     NavButton{text:"文章";selected:vocabDialog.showArticles;Layout.fillWidth:true;onClicked:vocabDialog.showArticles=true}

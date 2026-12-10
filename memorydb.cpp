@@ -27,6 +27,7 @@ QJniObject context(){return QNativeInterface::QAndroidApplication::context();}
 MemoryDb::MemoryDb(Brief*b,QObject*p):QObject(p),brief(b){
 #ifdef Q_OS_ANDROID
  auto c=context();path=QJniObject::callStaticObjectMethod(storageClass,"path","(Landroid/content/Context;)Ljava/lang/String;",c.object<jobject>()).toString();
+ legacyPath=QJniObject::callStaticObjectMethod(storageClass,"legacyPath","(Landroid/content/Context;)Ljava/lang/String;",c.object<jobject>()).toString();
 #else
  path=QDir::homePath()+"/DaFuGui/Data/finance_english_memory.sqlite";
 #endif
@@ -47,7 +48,7 @@ MemoryDb::MemoryDb(Brief*b,QObject*p):QObject(p),brief(b){
    QFile::remove(tmp);fail("匯入失敗：格式不相容、資料庫已存在或無法寫入；原庫不動");return;
   }else if(!s.isEmpty()){fail(s);return;}
 #endif
-  if(!valid&&permission()&&QFile::exists(path))refresh();
+  if(!valid&&permission()&&(!storageChecked||QFile::exists(path)))refresh();
  });poll.start();
  refresh();
 }
@@ -76,6 +77,37 @@ bool MemoryDb::fail(QString s){msg=s;emit changed();return false;}
 bool MemoryDb::compatible(QSqlDatabase&d){
  return has(d,"articles",{"id","title","url","en","zh","source","created_at"})&&has(d,"vocab",{"id","word","kk","pos","zh","example","source_title","created_at"})&&has(d,"article_vocab",{"article_title","word","kk","pos","zh","example"});
 }
+// SQLite produces a consistent standalone snapshot, including committed WAL pages.
+bool MemoryDb::migrateDatabase(const QString& source,const QString& dest){
+ if(source.isEmpty()||dest.isEmpty()||source==dest||!QFileInfo(source).isFile()||QFile::exists(dest))return false;
+ if(!QDir().mkpath(QFileInfo(dest).absolutePath()))return false;
+ QTemporaryDir temp(QFileInfo(dest).absolutePath()+"/.morning-migrate-XXXXXX");
+ if(!temp.isValid())return false;
+ const QString snapshot=temp.filePath("memory.sqlite");
+ bool ok=false;
+ {
+  auto old=QSqlDatabase::addDatabase("QSQLITE","morning_legacy_copy");
+  old.setDatabaseName(source);old.setConnectOptions("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=3000");
+  if(old.open()&&compatible(old)){
+   QSqlQuery q(old);
+   ok=q.exec("PRAGMA quick_check(1)")&&q.next()&&q.value(0).toString()=="ok";q.finish();
+   if(ok)ok=exec(old,"VACUUM INTO ?",{snapshot});
+  }
+  old.close();
+ }
+ QSqlDatabase::removeDatabase("morning_legacy_copy");
+ if(!ok)return false;
+ {
+  auto check=QSqlDatabase::addDatabase("QSQLITE","morning_legacy_verify");
+  check.setDatabaseName(snapshot);check.setConnectOptions("QSQLITE_OPEN_READONLY");
+  ok=check.open()&&compatible(check);
+  if(ok){QSqlQuery q(check);ok=q.exec("PRAGMA quick_check(1)")&&q.next()&&q.value(0).toString()=="ok";}
+  check.close();
+ }
+ QSqlDatabase::removeDatabase("morning_legacy_verify");
+ // No overwrite or deletion of either user's existing database.
+ return ok&&!QFile::exists(dest)&&QFile::rename(snapshot,dest);
+}
 bool MemoryDb::schema(QSqlDatabase&d){
  if(!d.transaction())return false;
  auto add=[&](QString table,QString col,QString type){return cols(d,table).contains(col)||exec(d,"ALTER TABLE "+table+" ADD COLUMN "+col+" "+type);};
@@ -89,7 +121,12 @@ QVariantMap MemoryDb::aiSettings()const{return valid&&permission()?readAi(db):QV
 bool MemoryDb::saveAiSettings(const QString& key,const QString& model){return valid&&permission()&&writeAi(db,key,model);}
 bool MemoryDb::openExisting(){
  if(db.isOpen())db.close();valid=false;
- if(!permission())return fail("請授權共用資料夾存取（僅使用 /DaFuGui/Data/）");
+ if(!permission())return fail("請授權共用資料夾存取（Documents/DaFuGui）");
+ storageChecked=true;
+#ifdef Q_OS_ANDROID
+ if(path.isEmpty()||!QDir().mkpath(QFileInfo(path).absolutePath()))return fail("無法建立 Documents/DaFuGui；請檢查權限");
+ if(!QFile::exists(path)&&QFileInfo(legacyPath).isFile()&&!migrateDatabase(legacyPath,path))return fail("舊資料庫遷移失敗；原庫保留，可重新整理或匯入備份");
+#endif
  if(path.isEmpty()||!QFileInfo(path).isFile())return fail("未找到原有 SQLite；請匯入原資料庫，不會建立空白副本");
  {QFile file(path);if(!file.open(QIODevice::ReadOnly)||file.read(16)!=QByteArray("SQLite format 3\0",16))return fail("同名檔案不是 SQLite，未修改");}
  db.setDatabaseName(path);if(!db.open())return fail("資料庫無法開啟；請檢查權限");
@@ -201,5 +238,26 @@ bool MemoryDb::selfTest(){
    QVariantMap w3{{"word","rollback_fixture"},{"zh","測試"}},bad{{"word","invalid"}};
    ok=ok&&!store(d,a,QVariantList{w3,bad})&&q.exec("SELECT COUNT(*) FROM vocab WHERE word=\'rollback_fixture\'")&&q.next()&&q.value(0).toInt()==0;
   }d.close();
- }QSqlDatabase::removeDatabase("memory_fixture");qInfo()<<"Shared SQLite fixture"<<(ok?"PASS":"FAIL");return ok;
+ }QSqlDatabase::removeDatabase("memory_fixture");
+ // Exercise actual migration, including data committed to a WAL and no-overwrite.
+ QTemporaryDir migrationDir;
+ if(!migrationDir.isValid())return false;
+ const QString oldPath=migrationDir.filePath("old.sqlite"),newPath=migrationDir.filePath("Documents/DaFuGui/finance_english_memory.sqlite");
+ {
+  auto old=QSqlDatabase::addDatabase("QSQLITE","migration_fixture");
+  old.setDatabaseName(oldPath);
+  ok=ok&&old.open()&&exec(old,"PRAGMA journal_mode=WAL")&&exec(old,"CREATE TABLE articles(id INTEGER PRIMARY KEY,title TEXT,url TEXT,en TEXT,zh TEXT,source TEXT,created_at TEXT)")&&exec(old,"CREATE TABLE vocab(id INTEGER PRIMARY KEY,word TEXT,kk TEXT,pos TEXT,zh TEXT,example TEXT,source_title TEXT,created_at TEXT)")&&exec(old,"CREATE TABLE article_vocab(article_title TEXT,word TEXT,kk TEXT,pos TEXT,zh TEXT,example TEXT)")&&exec(old,"INSERT INTO vocab(word,zh) VALUES('yield','殖利率')")&&aiTable(old)&&writeAi(old,"fixture-key","fixture-model");
+  ok=ok&&migrateDatabase(oldPath,newPath)&&QFile::exists(oldPath)&&!migrateDatabase(oldPath,newPath);
+  old.close();
+ }
+ QSqlDatabase::removeDatabase("migration_fixture");
+ {
+  auto copied=QSqlDatabase::addDatabase("QSQLITE","migration_check");
+  copied.setDatabaseName(newPath);copied.setConnectOptions("QSQLITE_OPEN_READONLY");
+  ok=ok&&copied.open()&&compatible(copied)&&readAi(copied).value("key").toString()=="fixture-key";
+  {QSqlQuery q(copied);ok=ok&&q.exec("SELECT zh FROM vocab WHERE word='yield'")&&q.next()&&q.value(0).toString()=="殖利率";}
+  copied.close();
+ }
+ QSqlDatabase::removeDatabase("migration_check");
+ qInfo()<<"Shared SQLite and Documents migration fixture"<<(ok?"PASS":"FAIL");return ok;
 }
