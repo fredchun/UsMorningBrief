@@ -26,7 +26,7 @@ final class MarketSnapshot {
   String target=root.optString("quoteDate","");
   return a.optBoolean("stale")||target.isEmpty()||!target.equals(a.optString("date"))||
     (!a.optBoolean("dailyClose",ts==0)&&ts>0&&now-ts>20*60*1000L)||
-    seen<=0||now-seen>24*60*60*1000L;
+    seen<=0||(!a.optBoolean("dailyClose",ts==0)&&now-seen>24*60*60*1000L);
  }
  private static JSONObject row(JSONObject root,String s){return MarketWidget.quote(root.optJSONArray("market"),s);}
  private static JSONObject cloneRow(JSONObject a)throws Exception{return new JSONObject(a.toString());}
@@ -45,7 +45,7 @@ final class MarketSnapshot {
     boolean same=valid(prior)&&next.optString("date").equals(prior.optString("date"));
     boolean downgrade=same&&((!prior.optBoolean("reference")&&next.optBoolean("reference"))||
       (prior.optLong("marketEpoch",0)>next.optLong("marketEpoch",0)&&!next.optBoolean("dailyClose")));
-    if(downgrade){out=cloneRow(prior);}
+    if(downgrade){out=cloneRow(prior);out.put("stale",!target.equals(out.optString("date")));}
     else{
      out=cloneRow(next);
      long seen=incoming.optLong("updatedEpoch",0);

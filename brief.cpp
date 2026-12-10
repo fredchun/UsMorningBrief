@@ -45,7 +45,8 @@ Brief::Brief(Market*m,QObject*p):QObject(p),market(m){
   const bool running=market->busy();const QString target=market->usQuoteTarget();
   QVariantList rows;auto quotes=market->roundQuotes();int readyCount=0;
   for(const auto&s:syms){auto q=quotes.value(s).toMap();bool ok=false;double pct=q.value("pct").toDouble(&ok);
-   bool ready=ok&&std::isfinite(pct)&&market->usQuoteReady(q)&&(!q.value("close_unconfirmed").toBool()||q.value("consistent").toBool());
+   // Widget uses the same dated quote eligibility as the main market page.
+   bool ready=ok&&std::isfinite(pct)&&market->usQuoteReady(q);
    QVariantMap row{{"ready",ready},{"symbol",s}};if(ready){row["pct"]=pct;row["date"]=q.value("date");row["reference"]=q.value("close_unconfirmed").toBool()||!q.value("daily_close").toBool();row["source"]=q.value("source");row["price"]=q.value("price");row["marketEpoch"]=q.value("market_ts").toLongLong()*1000;row["dailyClose"]=q.value("daily_close");++readyCount;}rows<<row;
   }
   const bool valuesChanged=cachedMarket.value("market").toList()!=rows;
