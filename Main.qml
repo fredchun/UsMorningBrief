@@ -80,12 +80,13 @@ ApplicationWindow {
         RowLayout {Layout.fillWidth:true; spacing:3
             NavButton{text:"行情";selected:true;Layout.fillWidth:true;onClicked:{newsDialog.close();vocabDialog.close()}}
             NavButton{text:"焦點新聞";Layout.fillWidth:true;onClicked:newsDialog.open()}
-            NavButton{text:"單字";Layout.fillWidth:true;onClicked:vocabDialog.open()}
+            NavButton{text:"單字／收藏";Layout.fillWidth:true;onClicked:vocabDialog.open()}
         }
         Rectangle {Layout.fillWidth:true;Layout.preferredHeight:Math.max(40,win.base+14);color:"#49252a";radius:4
             RowLayout {anchors.fill:parent;anchors.margins:5
                 Text {Layout.fillWidth:true;text:"全球行情｜"+win.quotesOnly.length+" 項";color:"white";font.pixelSize:win.base;elide:Text.ElideRight}
                 Text {text:win.versionLabel;color:"#eac58b";font.pixelSize:12}
+                NavButton{text:"Widget";visible:Qt.platform.os==="android";Layout.preferredWidth:76;font.pixelSize:15;onClicked:widgetDialog.open()}
             }
         }
         Text {Layout.fillWidth:true;text:(win.core.trading?"美股盤中｜":"美股交易日｜")+(win.core.date||"待更新");color:"#dfc39c";font.pixelSize:win.small}
@@ -226,21 +227,33 @@ ApplicationWindow {
   }
  }
 
- Dialog{id:vocabDialog;title:"財經單字";modal:true;anchors.centerIn:parent;width:win.width-10;height:win.height-65;standardButtons:Dialog.Close
+ Dialog{id:widgetDialog;title:"桌面 Widget 設定";modal:true;anchors.centerIn:parent;width:win.width-16;height:Math.min(win.height-50,340);standardButtons:Dialog.Close
+  property string notice:""
+  onOpened:{notice=brief.widgetInfo()}
+  ColumnLayout{anchors.fill:parent;spacing:6
+   Text{Layout.fillWidth:true;wrapMode:Text.Wrap;text:widgetDialog.notice;color:"#eac58b";font.pixelSize:win.small}
+   NavButton{text:"新增行情 Widget";Layout.fillWidth:true;onClicked:widgetDialog.notice=brief.pinWidget("market")}
+   NavButton{text:"新增財經單字 Widget";Layout.fillWidth:true;onClicked:widgetDialog.notice=brief.pinWidget("vocab")}
+   NavButton{text:"同步桌面單字";Layout.fillWidth:true;onClicked:{if(memoryDb.ready)memoryDb.refresh();brief.syncWidgets();widgetDialog.notice="已送出本地同步｜不呼叫 AI"}}
+   NavButton{text:"檢查桌面設定";Layout.fillWidth:true;onClicked:widgetDialog.notice=brief.widgetInfo()}
+   Text{Layout.fillWidth:true;wrapMode:Text.Wrap;text:"桌面新增須確認一次；行情手動更新，單字本地同步。";font.pixelSize:12;color:"#b8a48b"}
+  }
+ }
+ Dialog{id:vocabDialog;title:"單字與收藏";modal:true;anchors.centerIn:parent;width:win.width-10;height:win.height-65;standardButtons:Dialog.Close
   property bool showArticles:false
-  onOpened:{showArticles=false;if(memoryDb.ready)memoryDb.refresh()}
+  onOpened:{if(memoryDb.ready)memoryDb.refresh()}
   ColumnLayout{anchors.fill:parent;spacing:4
    RowLayout{Layout.fillWidth:true
-    Text{Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#eac58b";text:memoryDb.status;font.pixelSize:win.small}
+    Text{Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#b8a48b";text:(memoryDb.ready?"SQLite 已載入":"SQLite 未載入")+"｜"+memoryDb.articles.length+" 篇"+(memoryDb.pendingCount?"｜待補存 "+memoryDb.pendingCount+" 篇":"");font.pixelSize:12}
     Text{text:win.versionLabel;color:"#b8a48b";font.pixelSize:12}
    }
     RowLayout{Layout.fillWidth:true;visible:!memoryDb.ready
      NavButton{text:"載入 SQLite";Layout.fillWidth:true;onClicked:memoryDb.reload()}
      NavButton{text:"儲存權限";visible:!memoryDb.permission;Layout.fillWidth:true;onClicked:memoryDb.grant()}
     }
-   RowLayout{visible:memoryDb.ready;Layout.fillWidth:true
-    NavButton{text:"單字";selected:!vocabDialog.showArticles;Layout.fillWidth:true;onClicked:vocabDialog.showArticles=false}
-    NavButton{text:"文章";selected:vocabDialog.showArticles;Layout.fillWidth:true;onClicked:vocabDialog.showArticles=true}
+   RowLayout{Layout.fillWidth:true
+     NavButton{text:"單字 "+brief.vocab.length;selected:!vocabDialog.showArticles;Layout.fillWidth:true;onClicked:vocabDialog.showArticles=false}
+    NavButton{text:"收藏 "+memoryDb.articles.length;selected:vocabDialog.showArticles;Layout.fillWidth:true;onClicked:vocabDialog.showArticles=true}
     NavButton{text:"重讀";Layout.preferredWidth:76;onClicked:memoryDb.reload()}
    }
    StackLayout{Layout.fillWidth:true;Layout.fillHeight:true;currentIndex:vocabDialog.showArticles?1:0
@@ -257,10 +270,11 @@ ApplicationWindow {
      }
     }
     ListView{id:savedList;clip:true;model:memoryDb.articles
+     Text{anchors.centerIn:parent;visible:savedList.count===0;text:"尚無收藏文章";font.pixelSize:win.base;color:"#b8a48b"}
      delegate:Rectangle{required property var modelData;width:savedList.width;height:articleCol.implicitHeight+14;color:"#211b20"
       Column{id:articleCol;anchors.left:parent.left;anchors.right:parent.right;anchors.top:parent.top;anchors.margins:7
        Text{width:parent.width;text:modelData.title||"";color:"#f3d092";font.pixelSize:win.base;wrapMode:Text.Wrap;textFormat:Text.PlainText}
-       Text{width:parent.width;text:(modelData.source||"")+"｜"+(modelData.created_at||"");color:"#b8a48b";font.pixelSize:win.small;wrapMode:Text.Wrap;textFormat:Text.PlainText}
+       Text{width:parent.width;text:(modelData.pending?"待補存｜":"已存｜")+(modelData.source||"")+"｜"+(modelData.created_at||"");color:"#b8a48b";font.pixelSize:win.small;wrapMode:Text.Wrap;textFormat:Text.PlainText}
       }
       TapHandler{onTapped:{let a=memoryDb.loadArticle(modelData.id);if(!a.title)return;articleReader.restore(a);vocabDialog.close();newsDialog.open();newsDialog.reading=true}}
      }

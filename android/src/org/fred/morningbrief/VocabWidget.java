@@ -13,15 +13,15 @@ public class VocabWidget extends AppWidgetProvider {
  static final int[] ROW={R.id.vocab_row_0,R.id.vocab_row_1,R.id.vocab_row_2,R.id.vocab_row_3,R.id.vocab_row_4},WORD={R.id.vocab_word_0,R.id.vocab_word_1,R.id.vocab_word_2,R.id.vocab_word_3,R.id.vocab_word_4},KK={R.id.vocab_kk_0,R.id.vocab_kk_1,R.id.vocab_kk_2,R.id.vocab_kk_3,R.id.vocab_kk_4},ZH={R.id.vocab_zh_0,R.id.vocab_zh_1,R.id.vocab_zh_2,R.id.vocab_zh_3,R.id.vocab_zh_4};
  private static final ExecutorService worker=Executors.newSingleThreadExecutor();
  private static final AtomicBoolean syncing=new AtomicBoolean(false);
- public void onUpdate(Context c,AppWidgetManager m,int[] ids){for(int id:ids)render(c,m,id);if(ids.length>0&&!WidgetCache.read(c).has("vocab")&&SharedMemory.allowed(c))sync(c);}
+ public void onUpdate(Context c,AppWidgetManager m,int[] ids){for(int id:ids)render(c,m,id);if(ids.length>0&&SharedMemory.allowed(c))sync(c);}
  public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,Bundle options){render(c,m,id);}
  static void renderAll(Context c,AppWidgetManager m){for(int id:m.getAppWidgetIds(new ComponentName(c,VocabWidget.class)))render(c,m,id);}
  private void sync(Context c){if(!syncing.compareAndSet(false,true))return;
   final PendingResult pending=goAsync();final Context app=c.getApplicationContext();
   renderAll(app,AppWidgetManager.getInstance(app));
-  worker.execute(()->{try{WidgetCache.syncVocab(app);}finally{syncing.set(false);renderAll(app,AppWidgetManager.getInstance(app));pending.finish();}});
+  worker.execute(()->{try{WidgetCache.syncVocab(app);}finally{syncing.set(false);renderAll(app,AppWidgetManager.getInstance(app));if(pending!=null)pending.finish();}});
  }
- static int pageSize(AppWidgetManager m,int id){int height=m.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,240);return height>=235?5:height>=195?4:3;}
+ static int pageSize(AppWidgetManager m,int id){int height=m.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,240);return height>=285?5:height>=240?4:height>=195?3:2;}
  static void render(Context c,AppWidgetManager m,int id){
   JSONObject root=WidgetCache.read(c);JSONArray a=root.optJSONArray("vocab");int count=a==null?0:a.length(),per=pageSize(m,id),pages=Math.max(1,(count+per-1)/per);
   SharedPreferences p=c.getSharedPreferences(WidgetCache.PREF,0);

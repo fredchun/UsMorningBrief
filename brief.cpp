@@ -66,9 +66,34 @@ void Brief::rankNews(){std::vector<morning::Headline> n;std::map<std::string,mor
  auto quotes=market->roundQuotes();for(auto i=quotes.cbegin();i!=quotes.cend();++i){auto a=i.value().toMap();bool ok=false;double pct=a.value("pct").toDouble(&ok);bool ready=ok&&std::isfinite(pct)&&cash.contains(i.key())&&market->usQuoteReady(a)&&!a.value("close_unconfirmed").toBool();q[i.key().toStdString()]={pct,ready};}
  for(auto x:uniqueHeadlines(headlines)){auto h=x.toMap();n.push_back({h.value("title").toString().toStdString(),h.value("source").toString().toStdString(),h.value("url").toString().toStdString(),timestamp(h.value("published"))});}
  ranked.clear();for(auto&r:morning::rank(n,q,QDateTime::currentSecsSinceEpoch())){QStringList links;for(auto&l:r.links)links<<QString::fromStdString(l.symbol)+(l.hasQuote?QString(" %1%").arg(l.pct,0,'f',2):" 待核");ranked<<QVariantMap{{"title",QString::fromStdString(r.news.title)},{"source",QString::fromStdString(r.news.source)},{"url",QString::fromStdString(r.news.url)},{"published",r.news.published>0?QDateTime::fromSecsSinceEpoch(r.news.published).toLocalTime().toString("MM/dd HH:mm"):"時間待核"},{"links",links.join("｜")},{"score",r.score}};}}
+void Brief::setDbWords(QVariantList base,QVariantList pending,bool available){
+ widgetDbWords=base;widgetPendingWords=pending;widgetDbAvailable=available;
+ QSet<QString> seen;words.clear();for(const auto&list:{pending,base})for(auto item:list){auto key=item.toMap().value("word").toString().trimmed().toCaseFolded();if(!key.isEmpty()&&!seen.contains(key)){seen.insert(key);words<<item;}}
+ widgetWordsDirty=true;publish();emit changed();
+}
+QString Brief::widgetInfo(){
+#ifdef Q_OS_ANDROID
+ auto c=QNativeInterface::QAndroidApplication::context();return QJniObject::callStaticObjectMethod("org/fred/morningbrief/WidgetCache","info","(Landroid/content/Context;)Ljava/lang/String;",c.object<jobject>()).toString();
+#else
+ return "Widget 僅供 Android 桌面使用";
+#endif
+}
+QString Brief::pinWidget(QString kind){
+#ifdef Q_OS_ANDROID
+ auto c=QNativeInterface::QAndroidApplication::context();auto k=QJniObject::fromString(kind);
+ return QJniObject::callStaticObjectMethod("org/fred/morningbrief/WidgetCache","pin","(Landroid/content/Context;Ljava/lang/String;)Ljava/lang/String;",c.object<jobject>(),k.object<jstring>()).toString();
+#else
+ Q_UNUSED(kind);return "僅供 Android 使用";
+#endif
+}
+void Brief::syncWidgets(){
+#ifdef Q_OS_ANDROID
+ auto c=QNativeInterface::QAndroidApplication::context();QJniObject::callStaticMethod<void>("org/fred/morningbrief/WidgetCache","syncNow","(Landroid/content/Context;)V",c.object<jobject>());
+#endif
+}
 void Brief::publish(){save();
 #ifdef Q_OS_ANDROID
- auto c=QNativeInterface::QAndroidApplication::context();auto data=cachedMarket;if(widgetWordsDirty)data["vocab"]=words;if(!ranked.isEmpty())data["news"]=ranked.first();auto j=QJniObject::fromString(QString::fromUtf8(QJsonDocument::fromVariant(data).toJson(QJsonDocument::Compact)));QJniObject::callStaticMethod<void>("org/fred/morningbrief/WidgetCache","publish","(Landroid/content/Context;Ljava/lang/String;)V",c.object<jobject>(),j.object<jstring>());widgetWordsDirty=false;
+ auto c=QNativeInterface::QAndroidApplication::context();auto data=cachedMarket;if(widgetWordsDirty){data["vocabPending"]=widgetPendingWords;if(widgetDbAvailable)data["vocabBase"]=widgetDbWords;}if(!ranked.isEmpty())data["news"]=ranked.first();auto j=QJniObject::fromString(QString::fromUtf8(QJsonDocument::fromVariant(data).toJson(QJsonDocument::Compact)));QJniObject::callStaticMethod<void>("org/fred/morningbrief/WidgetCache","publish","(Landroid/content/Context;Ljava/lang/String;)V",c.object<jobject>(),j.object<jstring>());widgetWordsDirty=false;
 #endif
 }
 void Brief::openUrl(QString s){if(webUrl(s))QDesktopServices::openUrl(QUrl(s));}

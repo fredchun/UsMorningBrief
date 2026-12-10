@@ -13,7 +13,10 @@ public:
  explicit Brief(Market*,QObject* parent=nullptr);
  QVariantList news()const{return ranked;}
  QVariantList vocab()const{return words;}
- void setDbWords(QVariantList v){words=v;widgetWordsDirty=true;publish();emit changed();}
+ void setDbWords(QVariantList base,QVariantList pending,bool available);
+ Q_INVOKABLE QString widgetInfo();
+ Q_INVOKABLE QString pinWidget(QString kind);
+ Q_INVOKABLE void syncWidgets();
  bool newsBusy()const{return fetching;}
  Q_INVOKABLE void refreshNews();
  QString status()const{return message;}
@@ -24,6 +27,6 @@ public:
 signals: void changed();void routeChanged();
 private:
  NewsFeed feed;bool fetching=false;
- Market* market;QVariantList headlines,ranked,words;QVariantMap cachedMarket;QString message,pendingRoute,storage;QTimer routeTimer;bool wasBusy=false,widgetWordsDirty=false;
+ Market* market;QVariantList headlines,ranked,words,widgetDbWords,widgetPendingWords;QVariantMap cachedMarket;QString message,pendingRoute,storage;QTimer routeTimer;bool wasBusy=false,widgetWordsDirty=false,widgetDbAvailable=false;
  void load();void save();void rankNews();void publish();void pollRoute();
 };

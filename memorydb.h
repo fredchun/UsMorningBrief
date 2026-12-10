@@ -9,6 +9,7 @@ class MemoryDb:public QObject {
  Q_PROPERTY(QString status READ status NOTIFY changed)
  Q_PROPERTY(QVariantList articles READ articles NOTIFY changed)
  Q_PROPERTY(bool permission READ permission NOTIFY changed)
+ Q_PROPERTY(int pendingCount READ pendingCount NOTIFY changed)
 public:
  explicit MemoryDb(Brief*,QObject* parent=nullptr);
  ~MemoryDb();
@@ -19,7 +20,8 @@ public:
  void autoSave(QVariantMap article,QVariantList words);
  QVariantMap aiSettings() const;
  bool saveAiSettings(const QString& key,const QString& model);
- QVariantList articles()const{return saved;}
+ QVariantList articles()const{return combinedArticles;}
+ int pendingCount()const{return int(pendingAutosaves.size());}
  QVariantMap findAnalysis(const QString& url,const QString& title);
  Q_INVOKABLE void refresh();
  Q_INVOKABLE void grant();
@@ -36,7 +38,9 @@ private:
  bool persistPending();
  void flushAutosaves();
  bool valid=false;
- QVariantList saved;
+ QVariantList saved,dbWords,combinedArticles;
+ void updateCombined();
+ bool enqueueArticle(QVariantMap article,QVariantList words);
  bool openExisting();
  bool schema(QSqlDatabase&);
  bool fail(QString);

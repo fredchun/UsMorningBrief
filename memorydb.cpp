@@ -2,6 +2,8 @@
 #include "brief.h"
 #include <QGuiApplication>
 #include <QUrlQuery>
+#include <algorithm>
+#include <QTimeZone>
 #ifdef Q_OS_ANDROID
 #include <QJniObject>
 #include <QCoreApplication>
@@ -54,7 +56,7 @@ MemoryDb::MemoryDb(Brief*b,QObject*p):QObject(p),brief(b){
  path=QDir::homePath()+"/DaFuGui/Data/finance_english_memory.sqlite";
 #endif
  pendingPath=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)+"/pending-vocab-save.json";
- {QFile file(pendingPath);if(file.open(QIODevice::ReadOnly)){auto doc=QJsonDocument::fromJson(file.readAll());if(doc.isArray())pendingAutosaves=doc.toVariant().toList();}}
+ {QFile file(pendingPath);if(file.open(QIODevice::ReadOnly)){auto doc=QJsonDocument::fromJson(file.readAll());if(doc.isArray()){pendingAutosaves=doc.toVariant().toList();for(auto &v:pendingAutosaves){auto entry=v.toMap();if(!entry.contains("savedAt"))entry["savedAt"]=QFileInfo(file).lastModified().toUTC().toString(Qt::ISODate);v=entry;}}}}
  if(!pendingAutosaves.isEmpty())autoMsg=QString("待自動補存 %1 篇").arg(pendingAutosaves.size());
  db=QSqlDatabase::addDatabase("QSQLITE","morning_shared");
  db.setConnectOptions("QSQLITE_BUSY_TIMEOUT=3000");
@@ -65,7 +67,7 @@ MemoryDb::MemoryDb(Brief*b,QObject*p):QObject(p),brief(b){
   auto c=context();
   const QString error=QJniObject::callStaticObjectMethod(storageClass,"takeStatus","(Landroid/content/Context;)Ljava/lang/String;",c.object<jobject>()).toString();
   if(!error.isEmpty()){fail(error);return;}
-  if(!permission()&&valid){db.close();valid=false;saved.clear();brief->setDbWords({});}
+  if(!permission()&&valid){db.close();valid=false;saved.clear();dbWords.clear();updateCombined();}
   if(!valid)msg=permission()?QString("請載入 SQLite：%1").arg(path):"SQLite 尚無儲存權限";
   emit changed();
  });
@@ -86,7 +88,7 @@ void MemoryDb::grant(){
 #endif
 }
 void MemoryDb::reload(){
- if(db.isOpen())db.close();valid=false;saved.clear();brief->setDbWords({});
+ if(db.isOpen())db.close();valid=false;saved.clear();dbWords.clear();
  refresh();
 }
 bool MemoryDb::fail(QString s){msg=s;emit changed();return false;}
@@ -146,7 +148,7 @@ bool MemoryDb::openExisting(){
  if(!ok||!exec(db,"PRAGMA foreign_keys=ON")||!schema(db)){db.close();return fail("資料庫不相容或無法安全寫入，原資料保留");}
  valid=true;return true;
 }
-void MemoryDb::refresh(){if(!valid&&!openExisting())return;flushAutosaves();updateLists();}
+void MemoryDb::refresh(){if(!valid&&!openExisting()){updateCombined();return;}flushAutosaves();updateLists();}
 bool MemoryDb::persistPending(){
  if(pendingAutosaves.isEmpty())return !QFile::exists(pendingPath)||QFile::remove(pendingPath);
  if(!QDir().mkpath(QFileInfo(pendingPath).absolutePath()))return false;
@@ -154,17 +156,41 @@ bool MemoryDb::persistPending(){
  auto bytes=QJsonDocument::fromVariant(pendingAutosaves).toJson(QJsonDocument::Compact);
  if(file.write(bytes)!=bytes.size())return false;return file.commit();
 }
+bool MemoryDb::enqueueArticle(QVariantMap article,QVariantList words){
+ if(article.value("title").toString().trimmed().isEmpty()||article.value("paragraphs").toList().isEmpty())return false;
+ const QString hash=bodyHash(article.value("paragraphs").toList()),key=cacheUrl(article.value("url").toString());
+ for(qsizetype i=pendingAutosaves.size();i>0;--i){
+  auto old=pendingAutosaves.at(i-1).toMap();auto a=old.value("article").toMap();
+  if(cacheUrl(a.value("url").toString())==key&&sameTitle(a.value("title").toString(),article.value("title").toString())&&bodyHash(a.value("paragraphs").toList())==hash){
+   if(completeAnalysis(a)&&!completeAnalysis(article))return persistPending();
+   if(words.isEmpty())words=old.value("words").toList();
+   pendingAutosaves.removeAt(i-1);
+  }
+ }
+ pendingAutosaves<<QVariantMap{{"article",article},{"words",words},{"savedAt",QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
+ return persistPending();
+}
 void MemoryDb::autoSave(QVariantMap article,QVariantList words){
  if(!completeAnalysis(article)){autoMsg="精讀結果不完整，未存";emit changed();return;}
  article["aiComplete"]=true;
- QVariantMap entry{{"article",article},{"words",words}};
- if(!pendingAutosaves.contains(entry))pendingAutosaves<<entry;
- bool journalOk=persistPending();
- if(!valid){
-  autoMsg=journalOk?"單字待存｜載入 SQLite 後自動補存":"單字未存檔｜請勿關閉，先載入 SQLite";
-  emit changed();return;
- }
+ bool journalOk=enqueueArticle(article,words);
+ if(!valid){autoMsg=journalOk?"文章與單字已暫存｜待補存":"暫存失敗｜請勿關閉";updateCombined();return;}
  flushAutosaves();updateLists();
+}
+void MemoryDb::updateCombined(){
+ QVariantList rows=valid?saved:QVariantList{},pendingWords;QSet<QString> seenWords;
+ for(qsizetype i=pendingAutosaves.size();i>0;--i){
+  auto entry=pendingAutosaves.at(i-1).toMap();auto a=entry.value("article").toMap();
+  if(a.value("title").toString().isEmpty()||a.value("paragraphs").toList().isEmpty())continue;
+  auto key=cacheUrl(a.value("url").toString()),hash=bodyHash(a.value("paragraphs").toList());
+  bool duplicate=false;
+  for(qsizetype j=rows.size();j>0;--j){auto r=rows.at(j-1).toMap();if(r.value("urlKey").toString()==key&&r.value("hash").toString()==hash&&sameTitle(r.value("title").toString(),a.value("title").toString())){if(r.value("pending").toBool()){duplicate=true;break;}rows.removeAt(j-1);}}
+  if(!duplicate)rows<<QVariantMap{{"id",-i},{"title",a.value("title")},{"source",a.value("source")},{"created_at",entry.value("savedAt")},{"pending",true},{"urlKey",key},{"hash",hash}};
+  for(auto item:entry.value("words").toList()){auto word=item.toMap();auto name=word.value("word").toString().trimmed().toCaseFolded();if(name.isEmpty()||seenWords.contains(name))continue;seenWords.insert(name);pendingWords<<word;}
+ }
+ auto stamp=[](QVariant v){auto s=v.toMap().value("created_at").toString();auto t=QDateTime::fromString(s,Qt::ISODate);if(!t.isValid())t=QDateTime::fromString(s,"yyyy-MM-dd HH:mm:ss");if(t.isValid()&&t.timeSpec()==Qt::LocalTime)t.setTimeZone(QTimeZone::utc());return t.isValid()?t.toMSecsSinceEpoch():qint64(0);};
+ std::stable_sort(rows.begin(),rows.end(),[&](const QVariant&a,const QVariant&b){return stamp(a)>stamp(b);});
+ combinedArticles=rows;brief->setDbWords(dbWords,pendingWords,valid);emit changed();
 }
 void MemoryDb::flushAutosaves(){
  if(!valid||pendingAutosaves.isEmpty())return;
@@ -187,9 +213,9 @@ void MemoryDb::updateLists(){
  QVariantList words,a;QSqlQuery q(db);
  if(!q.exec("SELECT word,kk,pos,zh,example,example_zh,source_title FROM vocab ORDER BY created_at DESC,id DESC")){fail("單字讀取失敗");return;}
  while(q.next())words<<QVariantMap{{"word",q.value(0)},{"kk",q.value(1)},{"pos",q.value(2)},{"zh",q.value(3)},{"example_en",q.value(4)},{"example_zh",q.value(5)},{"source_title",q.value(6)}};
- if(!q.exec("SELECT id,title,source,created_at FROM articles ORDER BY created_at DESC,id DESC")){fail("文章讀取失敗");return;}
- while(q.next())a<<QVariantMap{{"id",q.value(0)},{"title",q.value(1)},{"source",q.value(2)},{"created_at",q.value(3)}};
- saved=a;brief->setDbWords(words);msg=QString("SQLite 已載入｜%1 單字・%2 文章").arg(words.size()).arg(saved.size());emit changed();
+ if(!q.exec("SELECT id,title,source,created_at,url,en FROM articles ORDER BY created_at DESC,id DESC")){fail("文章讀取失敗");return;}
+ while(q.next())a<<QVariantMap{{"id",q.value(0)},{"title",q.value(1)},{"source",q.value(2)},{"created_at",q.value(3)},{"urlKey",cacheUrl(q.value(4).toString())},{"hash",QString::fromLatin1(QCryptographicHash::hash(q.value(5).toString().toUtf8(),QCryptographicHash::Sha256).toHex())}};
+ saved=a;dbWords=words;msg=QString("SQLite 已載入｜%1 單字・%2 文章").arg(words.size()).arg(saved.size());updateCombined();
 }
 bool MemoryDb::store(QSqlDatabase&d,QVariantMap a,QVariantList words){
  QString title=a.value("title").toString().trimmed(),url=a.value("url").toString(),source=a.value("source").toString(),model=a.value("model").toString();
@@ -228,7 +254,13 @@ bool MemoryDb::store(QSqlDatabase&d,QVariantMap a,QVariantList words){
  }
  if(!d.commit())return abort();return true;
 }
-bool MemoryDb::saveArticle(QVariantMap a,QVariantMap word){if(!valid)return fail("請先載入 SQLite，再收藏文章");if(!store(db,a,word.isEmpty()?QVariantList{}:QVariantList{word}))return fail("儲存失敗：資料庫交易已回復");updateLists();msg=word.isEmpty()?"文章已保存至 SQLite":"單字已收藏，Widget 已同步";emit changed();return true;}
+bool MemoryDb::saveArticle(QVariantMap a,QVariantMap word){
+ QVariantList words=word.isEmpty()?a.value("vocabulary").toList():QVariantList{word};
+ if(!valid||!store(db,a,words)){
+  const bool ok=enqueueArticle(a,words);msg=ok?"文章已收藏｜待補存 SQLite":"收藏暫存失敗";updateCombined();return ok;
+ }
+ updateLists();msg="文章已保存至 SQLite";emit changed();return true;
+}
 QVariantMap MemoryDb::cached(QSqlDatabase&d,const QString&url,const QString&title){
  const auto key=cacheUrl(url);if(key.isEmpty()||title.trimmed().isEmpty())return {};
  QSqlQuery q(d);
@@ -277,6 +309,7 @@ QVariantMap MemoryDb::findAnalysis(const QString&url,const QString&title){
  return {};
 }
 QVariantMap MemoryDb::loadArticle(qint64 id){
+ if(id<0){auto i=-id-1;if(i>=pendingAutosaves.size())return {};auto entry=pendingAutosaves.at(i).toMap();auto a=entry.value("article").toMap();a["vocabulary"]=entry.value("words");a["aiComplete"]=completeAnalysis(a);a["cacheSource"]="待補存紀錄";return a;}
  if(!valid)return {};QSqlQuery q(db);q.prepare("SELECT title,url,source,en,zh FROM articles WHERE id=?");q.addBindValue(id);if(!q.exec()||!q.next())return {};
  QVariantMap a{{"title",q.value(0)},{"url",q.value(1)},{"source",q.value(2)}};
  auto hit=cached(db,a.value("url").toString(),a.value("title").toString());if(!hit.isEmpty()){hit["cacheSource"]="SQLite";return hit;}

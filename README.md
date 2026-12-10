@@ -62,3 +62,6 @@ News return button has explicit text and stronger contrast. No import, create-ne
 
 ## R1.5.7 — local-first news reading
 Compact one-line SQLite status; all database controls under settings. Check canonical URL and title against complete saved AI analyses before network fetch, at publisher URL and before any AI request. Store full results even with zero vocabulary; existing pending journal is reusable until SQLite is loaded. Cache includes source/feed URLs, article content hash, translations and vocabulary; older analyses checked for matching hash and complete segment alignment. No automatic AI requests. Historical analysis labeled old. Same signing pipeline.
+
+## R1.5.8 — unified local collections and home widgets
+Collections include pending journal articles, count and newest-first order, with direct offline reopen and no AI. Manual collection can persist to the pending journal if the fixed SQLite is unavailable. Pending vocabulary is deduplicated with SQLite vocabulary and mirrored to home widget; native sync retains pending and last successful snapshot on I/O errors. Android widget settings entry supports pinning both widgets (launcher confirmation required), count check and manual local sync. Widget height controls number of rows. No scheduled network requests. Fixed certificate unchanged. Device acceptance pending.

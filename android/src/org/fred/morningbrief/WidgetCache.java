@@ -1,6 +1,10 @@
 package org.fred.morningbrief;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
+import android.os.Build;
+import android.widget.Toast;
+import java.util.Locale;
+import java.util.HashSet;
 import android.content.*;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
@@ -24,15 +28,39 @@ public final class WidgetCache {
    out.put(new JSONObject().put("word",w.optString("word")).put("kk",w.optString("kk")).put("zh",w.optString("zh")));
   }return out;
  }
+ private static JSONArray merged(JSONArray pending,JSONArray base)throws JSONException{
+  JSONArray result=new JSONArray();HashSet<String> seen=new HashSet<>();
+  for(JSONArray a:new JSONArray[]{pending,base})if(a!=null)for(int i=0;i<a.length();i++){JSONObject item=a.optJSONObject(i);if(item==null)continue;String key=item.optString("word").trim().toLowerCase(Locale.ROOT);if(!key.isEmpty()&&seen.add(key))result.put(item);}
+  return result;
+ }
+ public static String info(Context c){
+  AppWidgetManager m=AppWidgetManager.getInstance(c);
+  return "行情 "+m.getAppWidgetIds(new ComponentName(c,MarketWidget.class)).length+" 個｜單字 "+m.getAppWidgetIds(new ComponentName(c,VocabWidget.class)).length+" 個";
+ }
+ public static String pin(Context c,String kind){
+  if(Build.VERSION.SDK_INT<26)return "請長按桌面，選擇小工具";
+  android.app.Activity a=SharedMemory.activity(c);if(a==null)return "請重新開啟 App";
+  AppWidgetManager m=AppWidgetManager.getInstance(c);if(!m.isRequestPinAppWidgetSupported())return "桌面不支援直接新增，請長按桌面選擇小工具";
+  ComponentName provider=new ComponentName(c,"market".equals(kind)?MarketWidget.class:VocabWidget.class);
+  a.runOnUiThread(()->{try{if(!m.requestPinAppWidget(provider,null,null))Toast.makeText(a,"請長按桌面新增小工具",Toast.LENGTH_LONG).show();}catch(Exception e){Toast.makeText(a,"請長按桌面新增小工具",Toast.LENGTH_LONG).show();}});
+  return "請在 Android 桌面確認新增";
+ }
+ public static void syncNow(Context c){
+  AppWidgetManager m=AppWidgetManager.getInstance(c);int[] ids=m.getAppWidgetIds(new ComponentName(c,VocabWidget.class));
+  if(ids.length>0)c.sendBroadcast(new Intent(c,VocabWidget.class).setAction("sync").putExtra("id",ids[0]));
+  renderAll(c);
+ }
  public static void publish(Context c,String json){
   try{synchronized(WidgetCache.class){
    JSONObject root=new JSONObject(json),old=read(c);
-   if(root.has("vocab")){
-    root.put("vocab",compact(root.optJSONArray("vocab"))).put("vocabSynced",System.currentTimeMillis()).put("vocabStatus","");revision++;
-   }else{
-    if(old.has("vocab"))root.put("vocab",old.optJSONArray("vocab"));
-    root.put("vocabSynced",old.optLong("vocabSynced",0)).put("vocabStatus",old.optString("vocabStatus",""));
-   }
+   JSONArray base=root.has("vocabBase")?compact(root.optJSONArray("vocabBase")):old.optJSONArray("vocabBase");
+   if(base==null)base=old.optJSONArray("vocab");
+   JSONArray pending=root.has("vocabPending")?compact(root.optJSONArray("vocabPending")):old.optJSONArray("vocabPending");
+   if(base==null)base=new JSONArray();if(pending==null)pending=new JSONArray();
+   root.put("vocabBase",base).put("vocabPending",pending).put("vocab",merged(pending,base));
+   if(root.has("vocabBase")&&(new JSONObject(json).has("vocabBase")||new JSONObject(json).has("vocabPending")))revision++;
+   if(new JSONObject(json).has("vocabBase"))root.put("vocabSynced",System.currentTimeMillis()).put("vocabStatus","");
+   else root.put("vocabSynced",old.optLong("vocabSynced",0)).put("vocabStatus",old.optString("vocabStatus",""));
    write(c,root);
   }}catch(JSONException e){return;}
   renderAll(c);
@@ -48,18 +76,18 @@ public final class WidgetCache {
   long before;synchronized(WidgetCache.class){before=revision;}
   JSONArray words=new JSONArray();String error="";
   if(!SharedMemory.allowed(c))error="未授權｜請開 App";
-  else if(!SharedMemory.target().isFile())error="找不到共用原庫";
+  else if(!SharedMemory.target().isFile())error="SQLite 未載入";
   else {
    try(SQLiteDatabase db=SQLiteDatabase.openDatabase(SharedMemory.target().getAbsolutePath(),null,SQLiteDatabase.OPEN_READONLY|SQLiteDatabase.NO_LOCALIZED_COLLATORS);
        Cursor rows=db.rawQuery("SELECT word,kk,zh FROM vocab ORDER BY created_at DESC,id DESC",null)){
     while(rows.moveToNext()){String word=rows.isNull(0)?"":rows.getString(0);if(word.trim().isEmpty())continue;
      words.put(new JSONObject().put("word",word).put("kk",rows.isNull(1)?"":rows.getString(1)).put("zh",rows.isNull(2)?"":rows.getString(2)));
     }
-   }catch(Exception e){error="原庫讀取失敗";}
+   }catch(Exception e){error="SQLite 讀取失敗";}
   }
   synchronized(WidgetCache.class){
    if(before==revision){JSONObject root=read(c);try{
-    if(error.isEmpty()){root.put("vocab",words).put("vocabSynced",System.currentTimeMillis());revision++;}
+    if(error.isEmpty()){root.put("vocabBase",words).put("vocab",merged(root.optJSONArray("vocabPending"),words)).put("vocabSynced",System.currentTimeMillis());revision++;}
     root.put("vocabStatus",error);write(c,root);
    }catch(JSONException ignored){}}
   }
