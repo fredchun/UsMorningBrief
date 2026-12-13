@@ -34,7 +34,7 @@ public:
  Q_INVOKABLE void refresh();
  Q_INVOKABLE void open(QVariantMap row);
  Q_INVOKABLE void closeArticle();
- Q_INVOKABLE void retry(){if(opened);
+ Q_INVOKABLE void retry();
  Q_INVOKABLE void closeSession();
  Q_INVOKABLE void openExternal();
  static bool selfTest();
@@ -46,7 +46,7 @@ private:
  QNetworkAccessManager net;QVariantList rows;QMap<QString,QVariantList> sourceRows;
  QVariantMap selected;QStringList body,report;QString listMsg="按更新取得台股新聞",bodyMsg;
  int remaining=0;bool opened=false,loading=false;quint64 generation=0,listGeneration=0;QPointer<QNetworkReply> articleReply;
- void stopArticle(){++generation;if(articleReply);
+ void stopArticle();
  static QString plain(QString s);
  static QTimeZone twZone();
  static qint64 dateValue(QJsonValue v);
