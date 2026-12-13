@@ -19,6 +19,8 @@ Item {
  property var hist: {let date=backend.selectedDate;let rows=backend.sectors;return current.id?backend.history(current.id):[]}
  function pct(v){let n=Number(v);return (n>0?"+":"")+n.toFixed(2)+"%"}
  function trend(v){return Number(v)>0?"#ef8086":Number(v)<0?"#22dc83":"#f3e7da"}
+ function twCode(label){let m=String(label).trim().match(/^([0-9]{4,6}[A-Za-z]?)(?:\s|$)/);return m?m[1].toUpperCase():""}
+ function openAnue(label){let code=twCode(label);if(!code)return;let url="https://www.cnyes.com/twstock/"+code+"/summary/overview";if(!Qt.openUrlExternally(url))browserError.open()}
  function openEditor(fresh){editor.editId=fresh?"":current.id;groupName.text=fresh?"":current.name;us.text=fresh?"":current.us;tw.text=fresh?"":current.tw;editor.open()}
  component GoldButton: Button {
   id:b
@@ -98,14 +100,18 @@ Item {
       }
      }
      Text{Layout.fillWidth:true;text:"台股相關觀察股";color:"#eac58b";font.bold:true;font.pixelSize:root.base}
+     Text{Layout.fillWidth:true;text:"點股票 → 鉅亨網";color:"#d9b36e";font.pixelSize:root.base-2;wrapMode:Text.Wrap}
      GridLayout {
       Layout.fillWidth:true;columns:2;columnSpacing:5;rowSpacing:4
       Repeater {
        model:(root.current.tw||"").split(",").filter(s=>s.length>0)
        delegate:Rectangle {
         required property var modelData
-        Layout.fillWidth:true;implicitHeight:twName.implicitHeight+14;color:"#2b2023";radius:4
-        Text{id:twName;width:parent.width-12;x:6;y:7;text:modelData;color:"#f3e7da";font.pixelSize:root.base;wrapMode:Text.Wrap}
+        property bool linkable:root.twCode(modelData)!==""
+        Layout.fillWidth:true;implicitHeight:twName.implicitHeight+14;color:twTap.pressed&&linkable?"#70282c":"#2b2023";radius:4
+        border.color:linkable?"#927044":"#2b2023";border.width:1
+        Text{id:twName;width:parent.width-12;x:6;y:7;text:modelData+(parent.linkable?" ↗":"");color:"#f3e7da";font.pixelSize:root.base;wrapMode:Text.Wrap}
+        TapHandler{id:twTap;enabled:parent.linkable;onTapped:root.openAnue(modelData)}
        }
       }
      }
@@ -157,5 +163,6 @@ Item {
   id:helpDialog;title:"如何閱讀產業強弱";modal:true;anchors.centerIn:parent;width:root.width-8;standardButtons:Dialog.Close
   contentItem:Text{width:root.width-40;text:"板塊漲跌：把同組有效美股的漲跌幅加起來，再除以檔數。紅色是漲，綠色是跌。\n\n至少七成成員有資料才顯示平均。台股名單只提供觀察方向，不是買賣訊號。";font.pixelSize:root.base;wrapMode:Text.Wrap;color:"#f3e7da"}
  }
+ Dialog{id:browserError;title:"無法開啟外部瀏覽器";modal:true;anchors.centerIn:parent;width:root.width-8;standardButtons:Dialog.Close;contentItem:Text{text:"請確認手機已安裝瀏覽器。";color:"#f3e7da";font.pixelSize:root.base;wrapMode:Text.Wrap}}
  Dialog{id:confirmDelete;title:"刪除板塊？歷史行情保留。";modal:true;anchors.centerIn:parent;standardButtons:Dialog.Yes|Dialog.No;onAccepted:{backend.removeGroup(root.current.id);root.selectedId=""}}
 }
