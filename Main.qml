@@ -16,7 +16,7 @@ ApplicationWindow {
     palette.windowText: "#eac58b"
     palette.button: "#302023"
     palette.buttonText: "#f6e6d7"
-    readonly property bool sectorOpen: sectorDialog.opened
+    readonly property bool sectorOpen: sectorDialog.opened&&sectorLoader.status===Loader.Ready&&!!sectorLoader.item
     function openSector(){if(sectorLink)sectorDialog.open()}
     property var core: market.core
     property real base: Math.max(21, Math.min(37, width/18))
@@ -148,7 +148,7 @@ ApplicationWindow {
     Dialog {
         id:sectorDialog;title:"UsMorningBrief PC｜台股產業連動";modal:true
         anchors.centerIn:parent;width:win.width-12;height:win.height-18;standardButtons:Dialog.Close
-        Loader {anchors.fill:parent;active:sectorDialog.opened&&!!sectorLink
+        Loader {id:sectorLoader;anchors.fill:parent;active:sectorDialog.opened&&!!sectorLink
             sourceComponent: Component {SectorLink{backend:sectorLink;marketBackend:market}}
         }
     }
