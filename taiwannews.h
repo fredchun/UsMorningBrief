@@ -6,7 +6,7 @@
 #include <functional>
 
 // Taiwan news port from the original DaFuGui CNYES/Ustv fetchers.
-// Separate network manager, state and cache: never touches English news/AI/market/SQLite.
+// Manual, session-only Taiwan news. No persistent storage or article cache.
 class TaiwanNews : public QObject {
  Q_OBJECT
  Q_PROPERTY(QVariantList items READ items NOTIFY changed)
@@ -35,12 +35,14 @@ public:
  QStringList paragraphs()const{return body;}
  Q_INVOKABLE void refresh(){
   if(busy())return;
-  remaining=2;listMsg="正在更新鉅亨、非凡…";report.clear();emit changed();
-  fetch(QUrl("https://api.cnyes.com/media/api/v1/newslist/category/headline?limit=30&page=1"),true,[this](QByteArray bytes,QUrl final,QString err){
+  remaining=2;const auto token=++listGeneration;rows.clear();sourceRows.clear();listMsg="正在更新鉅亨、非凡…";report.clear();emit changed();
+  fetch(QUrl("https://api.cnyes.com/media/api/v1/newslist/category/headline?limit=30&page=1"),true,[this,token](QByteArray bytes,QUrl final,QString err){
+   if(token!=listGeneration)return;
    auto list=err.isEmpty()&&final.host()=="api.cnyes.com"?parseCnyes(bytes):QVariantList{};
    finishList("鉅亨",list,err);
   });
-  fetch(QUrl("https://news.ustv.com.tw/"),false,[this](QByteArray bytes,QUrl final,QString err){
+  fetch(QUrl("https://news.ustv.com.tw/"),false,[this,token](QByteArray bytes,QUrl final,QString err){
+   if(token!=listGeneration)return;
    auto list=err.isEmpty()&&final.host()=="news.ustv.com.tw"?parseUstv(bytes):QVariantList{};
    finishList("非凡",list,err);
   });
@@ -49,8 +51,6 @@ public:
   stopArticle();selected=row;opened=true;body.clear();bodyMsg="正在下載新聞內文…";loading=true;emit changed();
   const QUrl u(row.value("url").toString());
   if(!articleUrl(u)){loading=false;bodyMsg="無有效原文連結";emit changed();return;}
-  auto cached=bodyCache.value(u.toString());
-  if(!cached.isEmpty()){body=cached;loading=false;bodyMsg="本次已讀快取｜原文擷取";emit changed();return;}
   quint64 token=generation;
   articleReply=fetch(u,false,[this,token,u](QByteArray bytes,QUrl final,QString err){
    if(token!=generation)return;
@@ -60,12 +60,13 @@ public:
    if(body.isEmpty()){QString s=selected.value("summary").toString();if(!s.isEmpty()){body<<s;summary=true;}}
    if(body.isEmpty())bodyMsg="未辨識到內文，請開啟原網頁";
    else if(summary)bodyMsg="僅取得摘要，完整內容請開啟原網頁";
-   else {bodyMsg="原文擷取｜"+QString::number(body.size())+" 段（可能非全文）";if(bodyCache.size()>=80)bodyCache.clear();bodyCache[u.toString()]=body;}
+   else bodyMsg="原文擷取｜"+QString::number(body.size())+" 段（可能非全文）";
    emit changed();
   });
  }
  Q_INVOKABLE void closeArticle(){stopArticle();opened=false;body.clear();selected.clear();bodyMsg.clear();emit changed();}
- Q_INVOKABLE void retry(){if(opened){auto row=selected;bodyCache.remove(url());open(row);}}
+ Q_INVOKABLE void retry(){if(opened){auto row=selected;open(row);}}
+ Q_INVOKABLE void closeSession(){++listGeneration;remaining=0;rows.clear();sourceRows.clear();report.clear();listMsg="按更新取得台股新聞";closeArticle();}
  Q_INVOKABLE void openExternal(){if(articleUrl(QUrl(url())))emit externalRequested(url());}
  static bool selfTest(){
   auto a=parseCnyes(R"JSON({"items":{"data":[{"newsId":123456,"title":"台股測試新聞","publishAt":1797139200,"categoryName":"台股","summary":"測試摘要"},{"newsId":123456,"title":"重複"}]}})JSON");
@@ -82,9 +83,9 @@ public:
 signals:void changed();void externalRequested(QString);
 private:
  using Callback=std::function<void(QByteArray,QUrl,QString)>;
- QNetworkAccessManager net;QVariantList rows;QMap<QString,QVariantList> sourceRows;QMap<QString,QStringList> bodyCache;
+ QNetworkAccessManager net;QVariantList rows;QMap<QString,QVariantList> sourceRows;
  QVariantMap selected;QStringList body,report;QString listMsg="按更新取得台股新聞",bodyMsg;
- int remaining=0;bool opened=false,loading=false;quint64 generation=0;QPointer<QNetworkReply> articleReply;
+ int remaining=0;bool opened=false,loading=false;quint64 generation=0,listGeneration=0;QPointer<QNetworkReply> articleReply;
  void stopArticle(){++generation;if(articleReply){articleReply->abort();articleReply=nullptr;}loading=false;}
  static QString plain(QString s){return QTextDocumentFragment::fromHtml(s).toPlainText().trimmed();}
  static QTimeZone twZone(){return QTimeZone("Asia/Taipei");}
@@ -152,7 +153,7 @@ private:
   return {};
  }
  QNetworkReply* fetch(QUrl u,bool json,Callback cb){
-  QNetworkRequest req(u);req.setTransferTimeout(12000);req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::SameOriginRedirectPolicy);
+  QNetworkRequest req(u);req.setAttribute(QNetworkRequest::CacheLoadControlAttribute,QNetworkRequest::AlwaysNetwork);req.setAttribute(QNetworkRequest::CacheSaveControlAttribute,false);req.setTransferTimeout(12000);req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::SameOriginRedirectPolicy);
   req.setRawHeader("User-Agent","Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/122.0.0.0 Safari/537.36");
   req.setRawHeader("Accept-Language","zh-TW,zh;q=0.9,en;q=0.7");req.setRawHeader("Accept",json?"application/json":"text/html,application/xhtml+xml,*/*;q=0.5");
   if(u.host()=="news.ustv.com.tw")req.setRawHeader("Referer","https://news.ustv.com.tw/");
@@ -163,7 +164,7 @@ private:
  }
  void finishList(QString src,QVariantList list,QString err){
   if(!list.isEmpty()){sourceRows[src]=list;report<<src+" "+QString::number(list.size())+"則";}
-  else{report<<src+(sourceRows.value(src).isEmpty()?" 無資料":" 更新失敗（保留舊列表）");if(!err.isEmpty())qWarning().noquote()<<"TW_NEWS_SOURCE"<<src<<err;}
+  else{report<<src+" 無資料／更新失敗";if(!err.isEmpty())qWarning().noquote()<<"TW_NEWS_SOURCE"<<src<<err;}
   --remaining;rows.clear();for(auto key:QStringList{"鉅亨","非凡"})for(auto item:sourceRows.value(key))rows<<item;
   std::stable_sort(rows.begin(),rows.end(),[](const QVariant&a,const QVariant&b){return a.toMap().value("published").toLongLong()>b.toMap().value("published").toLongLong();});
   listMsg=(remaining?"更新中｜":"")+report.join("｜");emit changed();

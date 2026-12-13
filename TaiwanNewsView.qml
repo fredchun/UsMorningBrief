@@ -6,7 +6,6 @@ Item{
  required property var backend
  signal returnRequested()
  property int filter:1
- property bool autoRefresh:false
  property real base:Math.max(22,Math.min(30,width/16))
  property var filtered:{let rows=backend.items;return rows.filter(r=>r.source===(filter===1?"鉅亨":"非凡"))}
  function goBack(){if(backend.reading)backend.closeArticle();else returnRequested()}
@@ -17,7 +16,6 @@ Item{
   contentItem:Text{text:b.text;color:b.enabled?"#f3e7da":"#aa9680";font:b.font;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter;fontSizeMode:Text.HorizontalFit;minimumPixelSize:17;elide:Text.ElideRight}
   background:Rectangle{radius:4;color:b.selected||b.down?"#70282c":"#302023";border.color:b.selected?"#eac58b":"#927044";border.width:b.selected?2:1}
  }
- Timer{interval:60000;repeat:true;running:root.visible&&root.autoRefresh&&!backend.reading&&Qt.application.state===Qt.ApplicationActive;onTriggered:backend.refresh()}
  ColumnLayout{
   anchors.fill:parent;spacing:5
   RowLayout{
@@ -34,7 +32,6 @@ Item{
   RowLayout{
    Layout.fillWidth:true;visible:!backend.reading
    Text{Layout.fillWidth:true;text:backend.status;color:"#d4b78d";font.pixelSize:root.base-5;wrapMode:Text.Wrap}
-   NewsButton{text:root.autoRefresh?"自動更新":"手動更新";selected:root.autoRefresh;Layout.preferredWidth:120;onClicked:root.autoRefresh=!root.autoRefresh}
   }
   StackLayout{
    Layout.fillWidth:true;Layout.fillHeight:true;currentIndex:backend.reading?1:0

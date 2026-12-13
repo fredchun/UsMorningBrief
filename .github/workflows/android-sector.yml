@@ -1,4 +1,4 @@
-name: UsMorningBrief Android R1.8.1 Sector Map
+name: UsMorningBrief Android R1.8.2 Sector Map
 on:
   push:
     branches: [android-sector-r170]
@@ -100,7 +100,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.ready == 'false'
         with:
-          name: R1.8.1-sector-private-signing-input-NOT-FOR-INSTALLATION
+          name: R1.8.2-sector-private-signing-input-NOT-FOR-INSTALLATION
           path: private-signing-input/
           if-no-files-found: error
           retention-days: 1
@@ -146,4 +146,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "sector-r1.8.1-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" dist/UsMorningBrief.apk dist/signing-cert.sha256 --target "$GITHUB_SHA" --title 'UsMorningBrief R1.8.1 Cross US Market Sector Map' --prerelease --notes 'Mobile sector map and independent CNYES/USTV Taiwan news; existing market sources, widgets and English news unchanged. Original permanent signing certificate required.'
+          gh release create "sector-r1.8.2-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" dist/UsMorningBrief.apk dist/signing-cert.sha256 --target "$GITHUB_SHA" --title 'UsMorningBrief R1.8.2 Cross US Market Sector Map' --prerelease --notes 'Mobile sector map and independent CNYES/USTV Taiwan news; existing market sources, widgets and English news unchanged. Original permanent signing certificate required.'

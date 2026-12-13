@@ -180,8 +180,7 @@ ApplicationWindow {
     Component {id:desktopSectorComponent; SectorLink {backend:sectorLink;marketBackend:market}}
     Dialog{
       id:taiwanNewsDialog;title:"";modal:true;anchors.centerIn:parent;width:win.width-8;height:win.height-60;standardButtons:Dialog.NoButton
-      onOpened:{if(taiwanNews.items.length===0&&!taiwanNews.busy&&Qt.application.arguments.indexOf("--tw-news-ui-smoke")<0)taiwanNews.refresh()}
-      onClosed:taiwanNews.closeArticle()
+      onClosed:taiwanNews.closeSession()
       Loader{id:twNewsLoader;anchors.fill:parent;active:taiwanNewsDialog.opened;sourceComponent:Component{TaiwanNewsView{backend:taiwanNews;onReturnRequested:taiwanNewsDialog.close()}}}
     }
     Dialog {id:details;property string body:"";title:"行情資料詳情";modal:true;anchors.centerIn:parent;width:Math.min(win.width-20,680);height:Math.min(win.height-20,560);standardButtons:Dialog.Close
