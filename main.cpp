@@ -59,6 +59,8 @@ int main(int argc,char **argv){QGuiApplication app(argc,argv);app.setApplication
 #ifdef MORNING_PC_SECTOR
  if(app.arguments().contains("--pc-ui-smoke")){
   auto *root=engine.rootObjects().first();
+  if(app.arguments().contains("--mobile-layout")){root->setProperty("width",390);root->setProperty("height",760);}
+
   QTimer::singleShot(0,&app,[root,&app]{if(!QMetaObject::invokeMethod(root,"openSector"))app.exit(2);});
   QTimer::singleShot(1300,&app,[root,&app]{bool ok=root->property("sectorOpen").toBool();qInfo()<< (ok?"PC_SECTOR_UI_OK":"PC_SECTOR_UI_FAIL");app.exit(ok?0:3);});
  }

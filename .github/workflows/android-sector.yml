@@ -1,0 +1,147 @@
+name: UsMorningBrief Android R1.7.0 Sector Map
+on:
+  push:
+    branches: [android-sector-r170]
+    paths: ['.github/workflows/android-sector.yml', 'MobileSectorLink.qml', 'SectorLink.qml', 'sectorlink.h', 'Main.qml', 'main.cpp', 'CMakeLists.txt']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  android:
+    if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message, '[cleanup-only]') }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check permanent signing configuration
+        id: signing
+        env:
+          MORNINGBRIEF_SIGNING_BUNDLE: ${{ secrets.MORNINGBRIEF_SIGNING_BUNDLE }}
+        run: |
+          set -euo pipefail
+          if [ -z "$MORNINGBRIEF_SIGNING_BUNDLE" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Build only; original key must sign the APK privately before distribution."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0 ndk;26.1.10909125'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-qt683-agp86-${{ runner.os }}-v1
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-x11-0 librsvg2-bin
+          pip install aqtinstall
+          aqt install-qt linux desktop 6.8.3 linux_gcc_64 -O "$RUNNER_TEMP/Qt" -m qt5compat
+          aqt install-qt linux android 6.8.3 android_arm64_v8a -O "$RUNNER_TEMP/Qt" -m qt5compat
+          test -d "$ANDROID_HOME/ndk/26.1.10909125"
+          test -d "$ANDROID_HOME/build-tools/35.0.0"
+      - name: Generate US market launcher icon
+        run: |
+          rsvg-convert -w 512 -h 512 morning.svg -o Morning-icon.png
+          for spec in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            density="${spec%:*}"; px="${spec#*:}"
+            mkdir -p "android/res/mipmap-$density"
+            rsvg-convert -w "$px" -h "$px" morning.svg -o "android/res/mipmap-$density/ic_launcher.png"
+          done
+      - name: Desktop compile and parser tests
+        run: |
+          QT_HOST="$RUNNER_TEMP/Qt/6.8.3/gcc_64"
+          cmake -S . -B build-host -G Ninja -DCMAKE_PREFIX_PATH="$QT_HOST" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-host --parallel 2
+          ctest --test-dir build-host --output-on-failure
+          QT_QPA_PLATFORM=offscreen ./build-host/UsMorningBrief --self-test
+          QT_QPA_PLATFORM=offscreen ./build-host/UsMorningBrief --sector-self-test
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software ./build-host/UsMorningBrief --pc-ui-smoke --mobile-layout
+      - name: Build Android arm64 APK
+        run: |
+          QT_HOST="$RUNNER_TEMP/Qt/6.8.3/gcc_64"
+          QT_ANDROID="$RUNNER_TEMP/Qt/6.8.3/android_arm64_v8a"
+          "$QT_ANDROID/bin/qt-cmake" -S . -B build-android -G Ninja \
+            -DQT_HOST_PATH="$QT_HOST" -DANDROID_SDK_ROOT="$ANDROID_HOME" \
+            -DANDROID_NDK_ROOT="$ANDROID_HOME/ndk/26.1.10909125" \
+            -DANDROID_PLATFORM=android-28 -DANDROID_ABI=arm64-v8a -DCMAKE_BUILD_TYPE=Release
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if cmake --build build-android --target UsMorningBrief_make_apk --parallel 2 2>&1 | tee "$RUNNER_TEMP/android-build-$attempt.log"; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ] || ! grep -Eiq '429|Too Many Requests|503 Service Unavailable|Read timed out|Connection reset' "$RUNNER_TEMP/android-build-$attempt.log"; then
+              exit 1
+            fi
+            echo "::warning::Transient dependency download failure; retrying Android packaging"
+            sleep $((attempt * 30))
+          done
+      - name: Prepare aligned package for private signing
+        if: steps.signing.outputs.ready == 'false'
+        run: |
+          set -euo pipefail
+          APK=$(find build-android -path '*/outputs/apk/*' -name '*.apk' -print -quit)
+          test -n "$APK"
+          mkdir -p private-signing-input
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$TOOLS/zipalign" -P 16 -f 4 "$APK" private-signing-input/UsMorningBrief-aligned.apk
+          cp "$TOOLS/lib/apksigner.jar" private-signing-input/apksigner.jar
+      - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.ready == 'false'
+        with:
+          name: R1.7.0-sector-private-signing-input-NOT-FOR-INSTALLATION
+          path: private-signing-input/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Sign and verify APK with pinned permanent certificate
+        if: steps.signing.outputs.ready == 'true'
+        env:
+          MORNINGBRIEF_SIGNING_BUNDLE: ${{ secrets.MORNINGBRIEF_SIGNING_BUNDLE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/morningbrief.p12" "$RUNNER_TEMP/morningbrief.pass" "$RUNNER_TEMP/morningbrief.der" "$RUNNER_TEMP/aligned.apk"' EXIT
+          python3 - <<'PY'
+          import os, json, base64, pathlib
+          obj=json.loads(os.environ["MORNINGBRIEF_SIGNING_BUNDLE"])
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])
+          (p/"morningbrief.p12").write_bytes(base64.b64decode(obj["keystore"],validate=True))
+          password=obj["password"]
+          if not isinstance(password,str) or not password or "\n" in password or "\r" in password:
+              raise SystemExit("Invalid signing bundle")
+          (p/"morningbrief.pass").write_text(password+"\n")
+          PY
+          keytool -exportcert -keystore "$RUNNER_TEMP/morningbrief.p12" -storetype PKCS12 -storepass:file "$RUNNER_TEMP/morningbrief.pass" -alias morningbrief-release -file "$RUNNER_TEMP/morningbrief.der"
+          pin="041edd9f50cd69cf1b8c363aaf3975b6623745215d84be718e6d71f067cccf15"
+          actual="$(sha256sum "$RUNNER_TEMP/morningbrief.der" | cut -d' ' -f1)"
+          test "$actual" = "$pin" || { echo "::error::Signing certificate differs from pinned identity"; exit 1; }
+          APK=$(find build-android -path '*/outputs/apk/*' -name '*.apk' -print -quit)
+          test -n "$APK"
+          mkdir -p dist
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$TOOLS/zipalign" -P 16 -f 4 "$APK" "$RUNNER_TEMP/aligned.apk"
+          "$TOOLS/apksigner" sign --ks "$RUNNER_TEMP/morningbrief.p12" --ks-type PKCS12 --ks-key-alias morningbrief-release --ks-pass "file:$RUNNER_TEMP/morningbrief.pass" --key-pass "file:$RUNNER_TEMP/morningbrief.pass" --out dist/UsMorningBrief.apk "$RUNNER_TEMP/aligned.apk"
+          "$TOOLS/apksigner" verify --verbose --print-certs dist/UsMorningBrief.apk | tee "$RUNNER_TEMP/morningbrief-cert.txt"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $pin" "$RUNNER_TEMP/morningbrief-cert.txt"
+          printf '%s\n' "$pin" > dist/signing-cert.sha256
+      - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.ready == 'true'
+        with:
+          name: UsMorningBrief-APK
+          path: dist/
+          if-no-files-found: error
+      - name: Publish preview direct APK download
+        if: steps.signing.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "sector-r1.7.0-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" dist/UsMorningBrief.apk dist/signing-cert.sha256 --target "$GITHUB_SHA" --title 'UsMorningBrief R1.7.0 Cross US Market Sector Map' --prerelease --notes 'Mobile sector map; existing market sources, widgets and news unchanged. Original permanent signing certificate required.'

@@ -81,7 +81,7 @@ ApplicationWindow {
         anchors.fill:parent;anchors.margins:5;anchors.topMargin:Qt.platform.os==="android"&&win.visibility!==Window.FullScreen?30:5;spacing:3
         RowLayout {Layout.fillWidth:true; spacing:3
             NavButton{text:"行情";selected:true;Layout.fillWidth:true;onClicked:{newsDialog.close();vocabDialog.close()}}
-            NavButton{text:"產業連動";visible:Qt.platform.os!=="android";Layout.fillWidth:true;onClicked:win.openSector()}
+            NavButton{text:"產業連動";Layout.fillWidth:true;onClicked:win.openSector()}
             NavButton{text:"焦點新聞";Layout.fillWidth:true;onClicked:newsDialog.open()}
             NavButton{text:"單字／收藏";Layout.fillWidth:true;onClicked:vocabDialog.open()}
         }
@@ -147,11 +147,13 @@ ApplicationWindow {
     }
     Dialog {
         id:sectorDialog;title:"UsMorningBrief PC｜台股產業連動";modal:true
-        anchors.centerIn:parent;width:win.width-12;height:win.height-18;standardButtons:Dialog.Close
+        anchors.centerIn:parent;width:win.width-8;height:win.height-20;standardButtons:Qt.platform.os==="android"?Dialog.NoButton:Dialog.Close
         Loader {id:sectorLoader;anchors.fill:parent;active:sectorDialog.opened&&!!sectorLink
-            sourceComponent: Component {SectorLink{backend:sectorLink;marketBackend:market}}
+            sourceComponent: Qt.platform.os==="android" || win.width<780 ? mobileSectorComponent : desktopSectorComponent
         }
     }
+    Component {id:mobileSectorComponent; MobileSectorLink {backend:sectorLink;marketBackend:market;onReturnRequested:sectorDialog.close()}}
+    Component {id:desktopSectorComponent; SectorLink {backend:sectorLink;marketBackend:market}}
     Dialog {id:details;property string body:"";title:"行情資料詳情";modal:true;anchors.centerIn:parent;width:Math.min(win.width-20,680);height:Math.min(win.height-20,560);standardButtons:Dialog.Close
         ColumnLayout{anchors.fill:parent;RowLayout{Layout.fillWidth:true;NavButton{text:"全"+win.quotesOnly.length+"筆報表";Layout.fillWidth:true;onClicked:details.body=market.auditReport()} NavButton{text:"複製報表";Layout.fillWidth:true;onClicked:{market.copyAudit();details.body=market.auditReport()}}}ScrollView{Layout.fillWidth:true;Layout.fillHeight:true;TextArea{text:details.body;readOnly:true;wrapMode:TextEdit.Wrap;font.pixelSize:win.base;selectByMouse:true}}}
     }
