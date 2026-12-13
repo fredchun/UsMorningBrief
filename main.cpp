@@ -8,6 +8,9 @@
 #include "newsfeed.h"
 #include "articlereader.h"
 #include "memorydb.h"
+#ifdef MORNING_PC_SECTOR
+#include "sectorlink.h"
+#endif
 // CI-only entrypoint: real RSS -> same ArticleReader as Android. Never uses AI or stored user data.
 static int liveEconomyProbe(QGuiApplication& app,Market& market){
  app.setQuitOnLastWindowClosed(false);ArticleReader reader(&market);QNetworkAccessManager manager;
@@ -41,4 +44,23 @@ static int liveFedProbe(QGuiApplication& app,Market& market,bool survey){
  QTimer::singleShot(0,&app,[&]{reader.open(QVariantMap{{"title",survey?"Federal Reserve Board releases results from survey of senior financial officers at banks about their strategies and practices for managing reserve balances":"Federal Reserve Board issues enforcement action with former employee of United Community Bank"},{"url",survey?"https://www.federalreserve.gov/newsevents/pressreleases/other20261120a.htm":"https://www.federalreserve.gov/newsevents/pressreleases/enforcement20261112a.htm"},{"source","Federal Reserve"}});});
  QTimer::singleShot(30000,&app,[&]{app.exit(5);});return app.exec();
 }
-int main(int argc,char **argv){QGuiApplication app(argc,argv);app.setApplicationName("UsMorningBrief");app.setApplicationVersion(QStringLiteral(MORNING_VERSION));app.setOrganizationName("Fred");app.setWindowIcon(QIcon(":/Morning-icon.png"));Market market;if(app.arguments().contains("--probe-fed"))return liveFedProbe(app,market,false);if(app.arguments().contains("--probe-fed-survey"))return liveFedProbe(app,market,true);if(app.arguments().contains("--probe-economy"))return liveEconomyProbe(app,market);if(app.arguments().contains("--self-test"))return (market.selfTest()&&NewsFeed::selfTest()&&ArticleReader::selfTest()&&MemoryDb::selfTest())?0:1;Brief brief(&market);ArticleReader reader(&market);MemoryDb memory(&brief);reader.attachMemory(&memory);QObject::connect(&reader,&ArticleReader::analysisCompleted,&memory,&MemoryDb::autoSave);QQuickStyle::setStyle("Basic");QQmlApplicationEngine engine;engine.rootContext()->setContextProperty("market",&market);engine.rootContext()->setContextProperty("brief",&brief);engine.rootContext()->setContextProperty("articleReader",&reader);engine.rootContext()->setContextProperty("memoryDb",&memory);engine.loadFromModule("Fred.MorningBrief","Main");if(engine.rootObjects().isEmpty())return 1;return app.exec();}
+int main(int argc,char **argv){QGuiApplication app(argc,argv);app.setApplicationName("UsMorningBrief");app.setApplicationVersion(QStringLiteral(MORNING_VERSION));app.setOrganizationName("Fred");app.setWindowIcon(QIcon(":/Morning-icon.png"));Market market;
+#ifdef MORNING_PC_SECTOR
+ if(app.arguments().contains("--sector-self-test"))return SectorLink::selfTest(&market)?0:1;
+#endif
+ if(app.arguments().contains("--probe-fed"))return liveFedProbe(app,market,false);if(app.arguments().contains("--probe-fed-survey"))return liveFedProbe(app,market,true);if(app.arguments().contains("--probe-economy"))return liveEconomyProbe(app,market);if(app.arguments().contains("--self-test"))return (market.selfTest()&&NewsFeed::selfTest()&&ArticleReader::selfTest()&&MemoryDb::selfTest())?0:1;Brief brief(&market);ArticleReader reader(&market);MemoryDb memory(&brief);reader.attachMemory(&memory);QObject::connect(&reader,&ArticleReader::analysisCompleted,&memory,&MemoryDb::autoSave);QQuickStyle::setStyle("Basic");QQmlApplicationEngine engine;engine.rootContext()->setContextProperty("market",&market);
+#ifdef MORNING_PC_SECTOR
+ SectorLink sectorLink(&market);
+ engine.rootContext()->setContextProperty("sectorLink",&sectorLink);
+#else
+ engine.rootContext()->setContextProperty("sectorLink",QVariant());
+#endif
+ engine.rootContext()->setContextProperty("brief",&brief);engine.rootContext()->setContextProperty("articleReader",&reader);engine.rootContext()->setContextProperty("memoryDb",&memory);engine.loadFromModule("Fred.MorningBrief","Main");if(engine.rootObjects().isEmpty())return 1;
+#ifdef MORNING_PC_SECTOR
+ if(app.arguments().contains("--pc-ui-smoke")){
+  auto *root=engine.rootObjects().first();
+  QTimer::singleShot(0,&app,[root,&app]{if(!QMetaObject::invokeMethod(root,"openSector"))app.exit(2);});
+  QTimer::singleShot(1300,&app,[root,&app]{bool ok=root->property("sectorOpen").toBool();qInfo()<< (ok?"PC_SECTOR_UI_OK":"PC_SECTOR_UI_FAIL");app.exit(ok?0:3);});
+ }
+#endif
+ return app.exec();}

@@ -6,7 +6,7 @@ import QtQuick.Window
 ApplicationWindow {
     id: win
     visible: true
-    width: 430; height: 780
+    width: Qt.platform.os==="android"?430:1200; height: Qt.platform.os==="android"?780:800
     title: "美股晨間報 " + versionLabel
     readonly property string versionLabel: "R" + Qt.application.version
     color: "#110e10"
@@ -16,6 +16,8 @@ ApplicationWindow {
     palette.windowText: "#eac58b"
     palette.button: "#302023"
     palette.buttonText: "#f6e6d7"
+    readonly property bool sectorOpen: sectorDialog.opened
+    function openSector(){if(sectorLink)sectorDialog.open()}
     property var core: market.core
     property real base: Math.max(21, Math.min(37, width/18))
     property real small: Math.max(15, Math.min(22, base*0.72))
@@ -79,6 +81,7 @@ ApplicationWindow {
         anchors.fill:parent;anchors.margins:5;anchors.topMargin:Qt.platform.os==="android"&&win.visibility!==Window.FullScreen?30:5;spacing:3
         RowLayout {Layout.fillWidth:true; spacing:3
             NavButton{text:"行情";selected:true;Layout.fillWidth:true;onClicked:{newsDialog.close();vocabDialog.close()}}
+            NavButton{text:"產業連動";visible:Qt.platform.os!=="android";Layout.fillWidth:true;onClicked:win.openSector()}
             NavButton{text:"焦點新聞";Layout.fillWidth:true;onClicked:newsDialog.open()}
             NavButton{text:"單字／收藏";Layout.fillWidth:true;onClicked:vocabDialog.open()}
         }
@@ -140,6 +143,13 @@ ApplicationWindow {
             NavButton{text:"詳情";Layout.fillWidth:true;onClicked:{details.body=win.detailText("");details.open()}}
             NavButton{text:market.busy?"更新中":"更新";enabled:!market.busy;Layout.fillWidth:true;onClicked:{market.refresh();brief.refreshNews()}}
             NavButton{text:win.visibility===Window.FullScreen?"退出":"全屏";Layout.fillWidth:true;onClicked:win.visibility===Window.FullScreen?win.showNormal():win.showFullScreen()}
+        }
+    }
+    Dialog {
+        id:sectorDialog;title:"UsMorningBrief PC｜台股產業連動";modal:true
+        anchors.centerIn:parent;width:win.width-12;height:win.height-18;standardButtons:Dialog.Close
+        Loader {anchors.fill:parent;active:sectorDialog.opened&&!!sectorLink
+            sourceComponent: Component {SectorLink{backend:sectorLink;marketBackend:market}}
         }
     }
     Dialog {id:details;property string body:"";title:"行情資料詳情";modal:true;anchors.centerIn:parent;width:Math.min(win.width-20,680);height:Math.min(win.height-20,560);standardButtons:Dialog.Close
