@@ -75,7 +75,13 @@ ApplicationWindow {
         background: Rectangle {radius:5; color:b.selected?"#70282c":b.down?"#5d3235":"#302023";border.color:b.selected?"#ffd269":"#927044";border.width:b.selected?2:1}
     }
 
-    Shortcut {sequence:"Esc";onActivated:win.showNormal()}
+    property bool exitConfirmed: false
+    function askExit(){if(!exitDialog.opened)exitDialog.open()}
+    onClosing: function(close) {
+        if(!exitConfirmed){close.accepted=false;win.askExit()}
+    }
+    Shortcut {sequence:"Esc";enabled:!exitDialog.opened&&!sectorDialog.opened&&!newsDialog.opened&&!vocabDialog.opened&&!details.opened&&!widgetDialog.opened;onActivated:{if(win.visibility===Window.FullScreen)win.showNormal();else win.askExit()}}
+    Shortcut {sequence:"Back";enabled:!exitDialog.opened&&!sectorDialog.opened&&!newsDialog.opened&&!vocabDialog.opened&&!details.opened&&!widgetDialog.opened;onActivated:win.askExit()}
     Connections { target: brief; function onRouteChanged(){ let r=brief.route; if(r.indexOf("article:")===0){try{let a=JSON.parse(r.slice(8));vocabDialog.close();newsDialog.open();articleReader.open(a);newsDialog.reading=true;newsDialog.settingsOpen=false;readScroll.contentItem.contentY=0}catch(e){newsDialog.open()}} else if(r==="news"||r==="article")newsDialog.open(); else if(r==="vocab")vocabDialog.open(); else if(r==="market"||r==="refresh"){newsDialog.close();vocabDialog.close();} if(r)brief.clearRoute() } }
     ColumnLayout {
         anchors.fill:parent;anchors.margins:5;anchors.topMargin:Qt.platform.os==="android"&&win.visibility!==Window.FullScreen?30:5;spacing:3
@@ -142,7 +148,22 @@ ApplicationWindow {
             NavButton{text:"驗證";enabled:market.loaded&&!market.busy;Layout.fillWidth:true;onClicked:market.verify()}
             NavButton{text:"詳情";Layout.fillWidth:true;onClicked:{details.body=win.detailText("");details.open()}}
             NavButton{text:market.busy?"更新中":"更新";enabled:!market.busy;Layout.fillWidth:true;onClicked:{market.refresh();brief.refreshNews()}}
-            NavButton{text:win.visibility===Window.FullScreen?"退出":"全屏";Layout.fillWidth:true;onClicked:win.visibility===Window.FullScreen?win.showNormal():win.showFullScreen()}
+            NavButton{text:win.visibility===Window.FullScreen?"還原":"全屏";Layout.fillWidth:true;onClicked:win.visibility===Window.FullScreen?win.showNormal():win.showFullScreen()}
+            NavButton{text:"結束";Layout.fillWidth:true;onClicked:win.askExit()}
+        }
+    }
+    Dialog {
+        id:exitDialog;title:"是否結束程式？";modal:true;anchors.centerIn:parent;width:Math.min(win.width-20,440)
+        standardButtons:Dialog.NoButton
+        closePolicy:Popup.CloseOnEscape
+        ColumnLayout {
+            anchors.fill:parent;spacing:12
+            Text {Layout.fillWidth:true;text:market.busy?"行情正在更新。結束後本輪未完成的資料不會保存。":"已保存的行情、關聯字典與收藏不會刪除。";color:"#eac58b";font.pixelSize:win.small;wrapMode:Text.Wrap}
+            RowLayout {
+                Layout.fillWidth:true
+                NavButton{text:"取消";Layout.fillWidth:true;onClicked:exitDialog.close()}
+                NavButton{text:"確定結束";selected:true;Layout.fillWidth:true;onClicked:{win.exitConfirmed=true;exitDialog.close();Qt.quit()}}
+            }
         }
     }
     Dialog {
