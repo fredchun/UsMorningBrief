@@ -1,8 +1,8 @@
-name: UsMorningBrief Android R1.7.2 Sector Map
+name: UsMorningBrief Android R1.8.0 Sector Map
 on:
   push:
     branches: [android-sector-r170]
-    paths: ['.github/workflows/android-sector.yml', 'MobileSectorLink.qml', 'SectorLink.qml', 'sectorlink.h', 'Main.qml', 'main.cpp', 'CMakeLists.txt']
+    paths: ['.github/workflows/android-sector.yml', 'MobileSectorLink.qml', 'SectorLink.qml', 'sectorlink.h', 'Main.qml', 'main.cpp', 'CMakeLists.txt', 'taiwannews.h', 'TaiwanNewsView.qml', 'android/src/org/fred/morningbrief/TaiwanSpeech.java']
   workflow_dispatch:
 permissions:
   contents: write
@@ -65,6 +65,8 @@ jobs:
           ctest --test-dir build-host --output-on-failure
           QT_QPA_PLATFORM=offscreen ./build-host/UsMorningBrief --self-test
           QT_QPA_PLATFORM=offscreen ./build-host/UsMorningBrief --sector-self-test
+          QT_QPA_PLATFORM=offscreen ./build-host/UsMorningBrief --tw-news-self-test
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software ./build-host/UsMorningBrief --tw-news-ui-smoke
           QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software ./build-host/UsMorningBrief --pc-ui-smoke --mobile-layout
       - name: Build Android arm64 APK
         run: |
@@ -98,7 +100,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: steps.signing.outputs.ready == 'false'
         with:
-          name: R1.7.2-sector-private-signing-input-NOT-FOR-INSTALLATION
+          name: R1.8.0-sector-private-signing-input-NOT-FOR-INSTALLATION
           path: private-signing-input/
           if-no-files-found: error
           retention-days: 1
@@ -144,4 +146,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "sector-r1.7.2-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" dist/UsMorningBrief.apk dist/signing-cert.sha256 --target "$GITHUB_SHA" --title 'UsMorningBrief R1.7.2 Cross US Market Sector Map' --prerelease --notes 'Mobile sector map; existing market sources, widgets and news unchanged. Original permanent signing certificate required.'
+          gh release create "sector-r1.8.0-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" dist/UsMorningBrief.apk dist/signing-cert.sha256 --target "$GITHUB_SHA" --title 'UsMorningBrief R1.8.0 Cross US Market Sector Map' --prerelease --notes 'Mobile sector map and independent CNYES/USTV Taiwan news; existing market sources, widgets and English news unchanged. Original permanent signing certificate required.'

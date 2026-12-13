@@ -18,6 +18,8 @@ ApplicationWindow {
     palette.buttonText: "#f6e6d7"
     readonly property bool sectorOpen: sectorDialog.opened&&sectorLoader.status===Loader.Ready&&!!sectorLoader.item
     function openSector(){if(sectorLink)sectorDialog.open()}
+    readonly property bool taiwanNewsOpen: taiwanNewsDialog.opened && twNewsLoader.status===Loader.Ready
+    function openTaiwanNews(){taiwanNewsDialog.open()}
     property var core: market.core
     property real base: Math.max(21, Math.min(37, width/18))
     property real small: Math.max(15, Math.min(22, base*0.72))
@@ -80,15 +82,16 @@ ApplicationWindow {
     onClosing: function(close) {
         if(!exitConfirmed){close.accepted=false;win.askExit()}
     }
-    Shortcut {sequence:"Esc";enabled:!exitDialog.opened&&!sectorDialog.opened&&!newsDialog.opened&&!vocabDialog.opened&&!details.opened&&!widgetDialog.opened;onActivated:{if(win.visibility===Window.FullScreen)win.showNormal();else win.askExit()}}
-    Shortcut {sequence:"Back";enabled:!exitDialog.opened&&!sectorDialog.opened&&!newsDialog.opened&&!vocabDialog.opened&&!details.opened&&!widgetDialog.opened;onActivated:win.askExit()}
+    Shortcut {sequence:"Esc";enabled:!exitDialog.opened&&!taiwanNewsDialog.opened&&!sectorDialog.opened&&!newsDialog.opened&&!vocabDialog.opened&&!details.opened&&!widgetDialog.opened;onActivated:{if(win.visibility===Window.FullScreen)win.showNormal();else win.askExit()}}
+    Shortcut {sequence:"Back";enabled:!exitDialog.opened&&!taiwanNewsDialog.opened&&!sectorDialog.opened&&!newsDialog.opened&&!vocabDialog.opened&&!details.opened&&!widgetDialog.opened;onActivated:win.askExit()}
     Connections { target: brief; function onRouteChanged(){ let r=brief.route; if(r.indexOf("article:")===0){try{let a=JSON.parse(r.slice(8));vocabDialog.close();newsDialog.open();articleReader.open(a);newsDialog.reading=true;newsDialog.settingsOpen=false;readScroll.contentItem.contentY=0}catch(e){newsDialog.open()}} else if(r==="news"||r==="article")newsDialog.open(); else if(r==="vocab")vocabDialog.open(); else if(r==="market"||r==="refresh"){newsDialog.close();vocabDialog.close();} if(r)brief.clearRoute() } }
     ColumnLayout {
         anchors.fill:parent;anchors.margins:5;anchors.topMargin:Qt.platform.os==="android"&&win.visibility!==Window.FullScreen?30:5;spacing:3
         RowLayout {Layout.fillWidth:true; spacing:3
             NavButton{text:"行情";selected:true;Layout.fillWidth:true;onClicked:{newsDialog.close();vocabDialog.close()}}
             NavButton{text:"產業連動";Layout.fillWidth:true;onClicked:win.openSector()}
-            NavButton{text:"焦點新聞";Layout.fillWidth:true;onClicked:newsDialog.open()}
+            NavButton{text:"英文新聞";Layout.fillWidth:true;onClicked:newsDialog.open()}
+            NavButton{text:"台股新聞";Layout.fillWidth:true;onClicked:win.openTaiwanNews()}
             NavButton{text:"單字／收藏";Layout.fillWidth:true;onClicked:vocabDialog.open()}
         }
         Rectangle {Layout.fillWidth:true;Layout.preferredHeight:Math.max(40,win.base+14);color:"#49252a";radius:4
@@ -175,6 +178,12 @@ ApplicationWindow {
     }
     Component {id:mobileSectorComponent; MobileSectorLink {backend:sectorLink;marketBackend:market;onReturnRequested:sectorDialog.close()}}
     Component {id:desktopSectorComponent; SectorLink {backend:sectorLink;marketBackend:market}}
+    Dialog{
+      id:taiwanNewsDialog;title:"";modal:true;anchors.centerIn:parent;width:win.width-8;height:win.height-60;standardButtons:Dialog.NoButton
+      onOpened:{if(taiwanNews.items.length===0&&!taiwanNews.busy&&Qt.application.arguments.indexOf("--tw-news-ui-smoke")<0)taiwanNews.refresh()}
+      onClosed:taiwanNews.closeArticle()
+      Loader{id:twNewsLoader;anchors.fill:parent;active:taiwanNewsDialog.opened;sourceComponent:Component{TaiwanNewsView{backend:taiwanNews;onReturnRequested:taiwanNewsDialog.close()}}}
+    }
     Dialog {id:details;property string body:"";title:"行情資料詳情";modal:true;anchors.centerIn:parent;width:Math.min(win.width-20,680);height:Math.min(win.height-20,560);standardButtons:Dialog.Close
         ColumnLayout{anchors.fill:parent;RowLayout{Layout.fillWidth:true;NavButton{text:"全"+win.quotesOnly.length+"筆報表";Layout.fillWidth:true;onClicked:details.body=market.auditReport()} NavButton{text:"複製報表";Layout.fillWidth:true;onClicked:{market.copyAudit();details.body=market.auditReport()}}}ScrollView{Layout.fillWidth:true;Layout.fillHeight:true;TextArea{text:details.body;readOnly:true;wrapMode:TextEdit.Wrap;font.pixelSize:win.base;selectByMouse:true}}}
     }

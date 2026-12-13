@@ -8,6 +8,7 @@
 #include "newsfeed.h"
 #include "articlereader.h"
 #include "memorydb.h"
+#include "taiwannews.h"
 #ifdef MORNING_PC_SECTOR
 #include "sectorlink.h"
 #endif
@@ -45,6 +46,7 @@ static int liveFedProbe(QGuiApplication& app,Market& market,bool survey){
  QTimer::singleShot(30000,&app,[&]{app.exit(5);});return app.exec();
 }
 int main(int argc,char **argv){QGuiApplication app(argc,argv);app.setApplicationName("UsMorningBrief");app.setApplicationVersion(QStringLiteral(MORNING_VERSION));app.setOrganizationName("Fred");app.setWindowIcon(QIcon(":/Morning-icon.png"));Market market;
+ if(app.arguments().contains("--tw-news-self-test"))return TaiwanNews::selfTest()?0:1;
 #ifdef MORNING_PC_SECTOR
  if(app.arguments().contains("--sector-self-test"))return SectorLink::selfTest(&market)?0:1;
 #endif
@@ -55,7 +57,9 @@ int main(int argc,char **argv){QGuiApplication app(argc,argv);app.setApplication
 #else
  engine.rootContext()->setContextProperty("sectorLink",QVariant());
 #endif
+ TaiwanNews twNews;QObject::connect(&twNews,&TaiwanNews::externalRequested,&brief,&Brief::openUrl);engine.rootContext()->setContextProperty("taiwanNews",&twNews);
  engine.rootContext()->setContextProperty("brief",&brief);engine.rootContext()->setContextProperty("articleReader",&reader);engine.rootContext()->setContextProperty("memoryDb",&memory);engine.loadFromModule("Fred.MorningBrief","Main");if(engine.rootObjects().isEmpty())return 1;
+ if(app.arguments().contains("--tw-news-ui-smoke")){auto *root=engine.rootObjects().first();root->setProperty("width",390);root->setProperty("height",760);QTimer::singleShot(0,&app,[root,&app]{if(!QMetaObject::invokeMethod(root,"openTaiwanNews"))app.exit(2);});QTimer::singleShot(1300,&app,[root,&app]{bool ok=root->property("taiwanNewsOpen").toBool();qInfo()<<(ok?"TW_NEWS_UI_OK":"TW_NEWS_UI_FAIL");app.exit(ok?0:3);});}
 #ifdef MORNING_PC_SECTOR
  if(app.arguments().contains("--pc-ui-smoke")){
   auto *root=engine.rootObjects().first();
