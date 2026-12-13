@@ -5,10 +5,10 @@ Item{
  id:root
  required property var backend
  signal returnRequested()
- property int filter:0
+ property int filter:1
  property bool autoRefresh:false
  property real base:Math.max(22,Math.min(30,width/16))
- property var filtered:{let rows=backend.items;return filter===0?rows:rows.filter(r=>r.source===(filter===1?"鉅亨":"非凡"))}
+ property var filtered:{let rows=backend.items;return rows.filter(r=>r.source===(filter===1?"鉅亨":"非凡"))}
  function goBack(){if(backend.reading)backend.closeArticle();else returnRequested()}
  component NewsButton:Button{
   id:b
@@ -28,7 +28,6 @@ Item{
   }
   RowLayout{
    visible:!backend.reading;Layout.fillWidth:true
-   NewsButton{text:"全部";selected:root.filter===0;Layout.fillWidth:true;onClicked:root.filter=0}
    NewsButton{text:"鉅亨";selected:root.filter===1;Layout.fillWidth:true;onClicked:root.filter=1}
    NewsButton{text:"非凡";selected:root.filter===2;Layout.fillWidth:true;onClicked:root.filter=2}
   }
@@ -59,8 +58,6 @@ Item{
     RowLayout{
      Layout.fillWidth:true
      NewsButton{text:"原網頁 ↗";Layout.fillWidth:true;onClicked:backend.openExternal()}
-     NewsButton{visible:backend.canSpeak;text:"朗讀";enabled:backend.paragraphs.length>0;Layout.fillWidth:true;onClicked:backend.speak()}
-     NewsButton{visible:backend.canSpeak;text:"停止";Layout.fillWidth:true;onClicked:backend.stopSpeech()}
     }
     Text{Layout.fillWidth:true;text:backend.articleStatus;color:"#d4b78d";font.pixelSize:root.base-5;wrapMode:Text.Wrap}
     ScrollView{

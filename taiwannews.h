@@ -4,10 +4,6 @@
 #include <QTextDocumentFragment>
 #include <algorithm>
 #include <functional>
-#ifdef Q_OS_ANDROID
-#include <QJniObject>
-#include <QCoreApplication>
-#endif
 
 // Taiwan news port from the original DaFuGui CNYES/Ustv fetchers.
 // Separate network manager, state and cache: never touches English news/AI/market/SQLite.
@@ -24,7 +20,6 @@ class TaiwanNews : public QObject {
  Q_PROPERTY(QString source READ source NOTIFY changed)
  Q_PROPERTY(QString published READ published NOTIFY changed)
  Q_PROPERTY(QStringList paragraphs READ paragraphs NOTIFY changed)
- Q_PROPERTY(bool canSpeak READ canSpeak CONSTANT)
 public:
  explicit TaiwanNews(QObject*p=nullptr):QObject(p){}
  QVariantList items()const{return rows;}
@@ -38,13 +33,6 @@ public:
  QString source()const{return selected.value("source").toString();}
  QString published()const{return selected.value("timeText").toString();}
  QStringList paragraphs()const{return body;}
- bool canSpeak()const{
-#ifdef Q_OS_ANDROID
- return true;
-#else
- return false;
-#endif
- }
  Q_INVOKABLE void refresh(){
   if(busy())return;
   remaining=2;listMsg="正在更新鉅亨、非凡…";report.clear();emit changed();
@@ -79,18 +67,6 @@ public:
  Q_INVOKABLE void closeArticle(){stopArticle();opened=false;body.clear();selected.clear();bodyMsg.clear();emit changed();}
  Q_INVOKABLE void retry(){if(opened){auto row=selected;bodyCache.remove(url());open(row);}}
  Q_INVOKABLE void openExternal(){if(articleUrl(QUrl(url())))emit externalRequested(url());}
- Q_INVOKABLE void speak(){
-#ifdef Q_OS_ANDROID
-  if(body.isEmpty())return;
-  auto ctx=QNativeInterface::QAndroidApplication::context();auto t=QJniObject::fromString(title()+"。\n"+body.join("\n"));
-  QJniObject::callStaticMethod<void>("org/fred/morningbrief/TaiwanSpeech","speak","(Landroid/content/Context;Ljava/lang/String;)V",ctx.object<jobject>(),t.object<jstring>());
-#endif
- }
- Q_INVOKABLE void stopSpeech(){
-#ifdef Q_OS_ANDROID
-  QJniObject::callStaticMethod<void>("org/fred/morningbrief/TaiwanSpeech","stop","()V");
-#endif
- }
  static bool selfTest(){
   auto a=parseCnyes(R"JSON({"items":{"data":[{"newsId":123456,"title":"台股測試新聞","publishAt":1797139200,"categoryName":"台股","summary":"測試摘要"},{"newsId":123456,"title":"重複"}]}})JSON");
   if(a.size()!=1||a.first().toMap().value("url").toString()!="https://news.cnyes.com/news/id/123456"||a.first().toMap().value("published").toLongLong()!=1797139200)return false;
@@ -109,7 +85,7 @@ private:
  QNetworkAccessManager net;QVariantList rows;QMap<QString,QVariantList> sourceRows;QMap<QString,QStringList> bodyCache;
  QVariantMap selected;QStringList body,report;QString listMsg="按更新取得台股新聞",bodyMsg;
  int remaining=0;bool opened=false,loading=false;quint64 generation=0;QPointer<QNetworkReply> articleReply;
- void stopArticle(){++generation;if(articleReply){articleReply->abort();articleReply=nullptr;}loading=false;stopSpeech();}
+ void stopArticle(){++generation;if(articleReply){articleReply->abort();articleReply=nullptr;}loading=false;}
  static QString plain(QString s){return QTextDocumentFragment::fromHtml(s).toPlainText().trimmed();}
  static QTimeZone twZone(){return QTimeZone("Asia/Taipei");}
  static qint64 dateValue(QJsonValue v){
