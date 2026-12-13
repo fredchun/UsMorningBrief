@@ -1,0 +1,84 @@
+name: UsMorningBrief PC R1.7.0
+on:
+  push:
+    branches: [pc-sector-r170]
+    paths: ['.github/workflows/desktop-sector.yml', 'sectorlink.h', 'SectorLink.qml', 'Main.qml', 'main.cpp', 'CMakeLists.txt']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: morningbrief-pc-sector
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build and runtime prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-x11-0 libxcb-cursor0 librsvg2-bin
+          rsvg-convert -w 512 -h 512 morning.svg -o Morning-icon.png
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          target: desktop
+          arch: linux_gcc_64
+          modules: qt5compat
+          cache: true
+      - name: Build desktop only and run tests
+        run: |
+          set -euo pipefail
+          cmake -S . -B build-pc -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-pc --parallel 2
+          ctest --test-dir build-pc --output-on-failure
+          export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
+          export XDG_DATA_HOME="$RUNNER_TEMP/umb-data" XDG_CONFIG_HOME="$RUNNER_TEMP/umb-config"
+          ./build-pc/UsMorningBrief --self-test
+          ./build-pc/UsMorningBrief --sector-self-test
+          ./build-pc/UsMorningBrief --pc-ui-smoke 2>&1 | tee "$RUNNER_TEMP/umb-ui.log"
+          grep -F PC_SECTOR_UI_OK "$RUNNER_TEMP/umb-ui.log"
+          if grep -E 'SectorLink.qml:.*(Error|error|Cannot|undefined)|PC_SECTOR_UI_FAIL|QQmlApplicationEngine failed' "$RUNNER_TEMP/umb-ui.log"; then exit 1; fi
+      - name: Package Linux desktop app
+        run: |
+          set -euo pipefail
+          d="$PWD/dist/UsMorningBrief-PC"
+          mkdir -p "$d/lib"
+          cp build-pc/UsMorningBrief "$d/"
+          cp -a "$QT_ROOT_DIR/lib/"*.so* "$d/lib/"
+          cp -a "$QT_ROOT_DIR/plugins" "$QT_ROOT_DIR/qml" "$d/"
+          printf '[Paths]\nPrefix=.\nLibraries=lib\nPlugins=plugins\nQmlImports=qml\n' > "$d/qt.conf"
+          cat > "$d/Start-UsMorningBrief.sh" <<'SH'
+          #!/usr/bin/env bash
+          set -e
+          cd "$(dirname "$0")"
+          export LD_LIBRARY_PATH="$PWD/lib"
+          export QT_PLUGIN_PATH="$PWD/plugins"
+          export QML_IMPORT_PATH="$PWD/qml"
+          exec "$PWD/UsMorningBrief" "$@"
+          SH
+          chmod +x "$d/Start-UsMorningBrief.sh"
+          export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software
+          export XDG_DATA_HOME="$RUNNER_TEMP/umb-package-data" XDG_CONFIG_HOME="$RUNNER_TEMP/umb-package-config"
+          "$d/Start-UsMorningBrief.sh" --sector-self-test
+          "$d/Start-UsMorningBrief.sh" --pc-ui-smoke 2>&1 | tee "$RUNNER_TEMP/package-ui.log"
+          grep -F PC_SECTOR_UI_OK "$RUNNER_TEMP/package-ui.log"
+          tar -C dist -czf dist/UsMorningBrief-PC-R1.7.0-Linux-x86_64.tar.gz UsMorningBrief-PC
+          (cd dist && sha256sum UsMorningBrief-PC-R1.7.0-Linux-x86_64.tar.gz > UsMorningBrief-PC-R1.7.0-Linux-x86_64.tar.gz.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UsMorningBrief-PC-R1.7.0-Linux
+          path: dist/*.tar.gz*
+          retention-days: 7
+      - name: Publish independent desktop prerelease
+        env:
+          GH_${{ github.token }}: TOKEN
+        run: |
+          set -euo pipefail
+          tag=pc-r1.7.0
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/*.tar.gz* --clobber
+          else
+            gh release create "$tag" dist/*.tar.gz* --target "$GITHUB_SHA" --prerelease --title "UsMorningBrief PC R1.7.0 (Linux x86_64)" --notes "Desktop-only sector grouping, same market acquisition, editable SQLite mappings, daily archived rounds and 30-session historical comparison. No Android changes, AI scoring or prediction."
+          fi
