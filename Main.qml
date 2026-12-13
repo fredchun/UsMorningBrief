@@ -167,8 +167,8 @@ ApplicationWindow {
         }
     }
     Dialog {
-        id:sectorDialog;title:"UsMorningBrief PC｜台股產業連動";modal:true
-        anchors.centerIn:parent;width:win.width-8;height:win.height-20;standardButtons:Qt.platform.os==="android"?Dialog.NoButton:Dialog.Close
+        id:sectorDialog;title:Qt.platform.os==="android"?"":"UsMorningBrief PC｜台股產業連動";modal:true
+        anchors.centerIn:parent;width:win.width-8;height:win.height-(Qt.platform.os==="android"?60:20);standardButtons:Qt.platform.os==="android"?Dialog.NoButton:Dialog.Close
         Loader {id:sectorLoader;anchors.fill:parent;active:sectorDialog.opened&&!!sectorLink
             sourceComponent: Qt.platform.os==="android" || win.width<780 ? mobileSectorComponent : desktopSectorComponent
         }
